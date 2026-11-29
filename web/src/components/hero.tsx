@@ -2,8 +2,7 @@ import { HeroVideo } from "./hero-video";
 import { SearchBox } from "./search-box";
 
 // The home page hero, after charlesleclerc.com: the film in an inset frame on a grid, with
-// notched corners (a label top left, search bottom right), one giant word in the middle,
-// and angled shards sweeping across on every cut (HeroVideo).
+// notched corners (a label top left, search bottom right) and one giant word in the middle.
 export function Hero() {
   return (
     <section className="hero-grid relative px-2 pb-2 pt-2 sm:px-3 sm:pb-3">

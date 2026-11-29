@@ -206,16 +206,3 @@ a {
 .stagger-2 { animation: fade-up 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.8s both; }
 @keyframes scroll-line { 0% { transform: scaleY(0); transform-origin: top; } 50% { transform: scaleY(1); transform-origin: top; } 51% { transform-origin: bottom; } 100% { transform: scaleY(0); transform-origin: bottom; } }
 .scroll-line { animation: scroll-line 2s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
-
-/* angled shards that sweep across the film on each cut: each grows in from the right,
-   then shrinks away to the left, in the page's own colour so they read as cut-outs */
-@keyframes shard {
-  0% { transform: skewX(-24deg) scaleX(0); transform-origin: right; }
-  45% { transform: skewX(-24deg) scaleX(1); transform-origin: right; }
-  46% { transform: skewX(-24deg) scaleX(1); transform-origin: left; }
-  100% { transform: skewX(-24deg) scaleX(0); transform-origin: left; }
-}
-.shard { position: absolute; background: var(--bg); animation: shard 0.85s cubic-bezier(0.7, 0, 0.3, 1) both; }
-.shard-1 { top: 9%; height: 20%; left: 42%; width: 66%; }
-.shard-2 { top: 40%; height: 15%; left: -8%; width: 52%; animation-delay: 0.06s; }
-.shard-3 { top: 66%; height: 24%; left: 28%; width: 58%; animation-delay: 0.12s; }

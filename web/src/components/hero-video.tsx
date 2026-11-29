@@ -1,14 +1,12 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 // The home page's background film: muted, looping, inside the hero frame. Two files of the
 // same cut in public/hero: hero-1080.mp4 for wide screens and hero.mp4 (720p) for phones,
-// hero-poster.jpg as the first frame, and cuts.json listing when each cut happens so the
-// angled shards can sweep across on every cut. Swap the files (and cuts.json) to change the
-// film. Reduced motion or data saver: the still poster, no shards.
+// hero-poster.jpg as the first frame. Swap the files to change the film, no code changes.
+// Reduced motion or data saver: the still poster.
 export function HeroVideo() {
   const ref = useRef<HTMLVideoElement>(null);
-  const [wipe, setWipe] = useState(0); // bumps on every cut, restarting the shard sweep
 
   useEffect(() => {
     const v = ref.current;
@@ -25,46 +23,18 @@ export function HeroVideo() {
     };
     apply();
     reduced.addEventListener("change", apply);
+    // don't spend battery playing it while the tab is hidden
     const vis = () => { if (document.hidden) v.pause(); else if (!off()) v.play().catch(() => {}); };
     document.addEventListener("visibilitychange", vis);
-
-    // fire a shard sweep as the film crosses each cut (lead it slightly, so the shards
-    // cover the crossfade rather than trail it)
-    let cuts: number[] = [];
-    fetch("/hero/cuts.json").then((r) => r.json()).then((j) => { cuts = j.cuts ?? []; }).catch(() => {});
-    let raf = 0, last = 0;
-    const LEAD = 0.25;
-    const tick = () => {
-      const t = v.currentTime;
-      if (!v.paused && cuts.length) {
-        const hit = t < last
-          ? cuts.some((c) => c - LEAD > last || c - LEAD <= t)   // looped round
-          : cuts.some((c) => c - LEAD > last && c - LEAD <= t);
-        if (hit) setWipe((w) => w + 1);
-      }
-      last = t;
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
     return () => {
-      cancelAnimationFrame(raf);
       reduced.removeEventListener("change", apply);
       document.removeEventListener("visibilitychange", vis);
     };
   }, []);
 
   return (
-    <>
-      <video ref={ref} className="absolute inset-0 h-full w-full object-cover"
-        poster="/hero/hero-poster.jpg" autoPlay muted loop playsInline preload="auto"
-        aria-hidden tabIndex={-1} />
-      {wipe > 0 && (
-        <div key={wipe} aria-hidden className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-          <span className="shard shard-1" />
-          <span className="shard shard-2" />
-          <span className="shard shard-3" />
-        </div>
-      )}
-    </>
+    <video ref={ref} className="absolute inset-0 h-full w-full object-cover"
+      poster="/hero/hero-poster.jpg" autoPlay muted loop playsInline preload="auto"
+      aria-hidden tabIndex={-1} />
   );
 }
