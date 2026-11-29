@@ -191,6 +191,39 @@ def map_clubs(clubs: pd.DataFrame, tm_clubs: pd.DataFrame,
     return clubs
 
 
+def db_clubs() -> pd.DataFrame | None:
+    """Our clubs from the database, in the shape map_clubs takes."""
+    try:
+        from mercato.db import connect
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute("""select tm_club_id, name, tm_competition from clubs
+                           where tm_club_id is not null and tm_competition is not null""")
+            rows = cur.fetchall()
+    except Exception as e:  # noqa: BLE001  no database here: match nothing, say why
+        print(f"(no clubs to match against: {e})")
+        return None
+    return pd.DataFrame(rows, columns=["club_id", "name", "domestic_competition_id"])
+
+
+def keep_past_matches(clubs: pd.DataFrame) -> pd.DataFrame:
+    """A club matched in an earlier snapshot keeps that match when today's name matching
+    finds nothing (a renamed page, a club since relegated out of the clubs table)."""
+    try:
+        from mercato.db import connect
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute("""select distinct on (country, slug) country, slug, tm_club_id
+                           from gfr_club_ratings where tm_club_id is not null
+                           order by country, slug, snapshot desc""")
+            past = {(c, s): t for c, s, t in cur.fetchall()}
+    except Exception:  # noqa: BLE001  no database: nothing to carry over
+        return clubs
+    clubs = clubs.copy()
+    clubs["tm_club_id"] = pd.array(
+        [t if pd.notna(t) else past.get((c, s)) for c, s, t in
+         zip(clubs["country"], clubs["slug"], clubs["tm_club_id"])], dtype="Int64")
+    return clubs
+
+
 def compare(leagues: pd.DataFrame, clubs: pd.DataFrame, data_dir=None) -> None:
     """Side by side with Mercato's own Elo, if the Transfermarkt data is on this machine."""
     try:
@@ -258,16 +291,20 @@ def main():
     for kind, df in (("leagues", leagues), ("clubs", clubs), ("fifa", fifa)):
         if len(df) < MIN_ROWS[kind]:  # the page changed: fail loudly, write nothing
             raise RuntimeError(f"only {len(df)} {kind} parsed; the page layout may have changed")
+    # match clubs to ours by name: against the Transfermarkt CSVs when they're on this
+    # machine, else against the clubs table (the daily GitHub run has no CSVs, and used to
+    # save every club unmatched, which is why most club pages showed no GFR rating)
     try:
         from mercato.sources.tm_datasets import DATA_DIR, read
         tm_clubs = read("clubs", DATA_DIR)
     except FileNotFoundError:
-        tm_clubs = None
-    if tm_clubs is not None:
+        tm_clubs = db_clubs()
+    if tm_clubs is not None and len(tm_clubs):
         overrides = pd.read_csv(OVERRIDES) if OVERRIDES.exists() else None
         clubs = map_clubs(clubs, tm_clubs, overrides)
     else:
         clubs["tm_club_id"] = pd.array([None] * len(clubs), dtype="Int64")
+    clubs = keep_past_matches(clubs)
     print(f"GFR updated {raw['updated']}: {len(leagues)} leagues, {len(clubs)} clubs, "
           f"{int(clubs['tm_club_id'].notna().sum())} matched to Transfermarkt clubs")
     print(leagues.head(15).to_string(index=False))

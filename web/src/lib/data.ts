@@ -162,7 +162,10 @@ export async function getClub(id: number): Promise<Club | null> {
            coalesce(c.squad_as_of, (select min(p.club_as_of) from players p
                                     where p.club_id = c.id and p.current_top5)) as squad_as_of,
            (select run_at from model_runs order by id desc limit 1) as valued_at
-    from clubs c left join gfr_club_latest g on g.tm_club_id = c.tm_club_id
+    from clubs c left join lateral (
+      -- the club's newest GFR rating, even if the very latest snapshot missed the match
+      select rating, rank, snapshot from gfr_club_ratings r
+      where r.tm_club_id = c.tm_club_id order by snapshot desc limit 1) g on true
     where c.id = ${id}`);
   if (!r.length) return null;
   const x = r[0];
@@ -477,4 +480,57 @@ export async function getRunHistory(): Promise<RunPoint[]> {
   return r.map((x) => ({ id: Number(x.id), version: x.version, runAt: iso(x.run_at)!,
                          players: Number(x.players), total: Number(x.total),
                          rankAgreement: num(x.rank_agreement) }));
+}
+
+// ---------------------------------------------------------------- other rankings
+
+export type GfrClub = { rank: number; name: string; country: string; rating: number;
+                        clubId: number | null; logo: string | null; colours: [string | null, string | null] };
+
+/** Global Football Rankings' club table, newest snapshot, linked to our club pages where
+ * matched. `country` is GFR's lowercase country slug, or null for the world. */
+export async function getGfrClubs(country: string | null, limit = 100): Promise<{ rows: GfrClub[]; asOf: string | null }> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select g.rank, g.name, g.country, g.rating, g.snapshot, c.id as club_id, c.logo_url,
+           c.colour_primary, c.colour_secondary
+    from gfr_club_latest g left join clubs c on c.tm_club_id = g.tm_club_id
+    where ${country}::text is null or g.country = ${country}
+    order by g.rating desc limit ${limit}`);
+  return {
+    asOf: iso(r[0]?.snapshot),
+    rows: r.map((x, i) => ({ rank: country ? i + 1 : Number(x.rank), name: x.name, country: x.country,
+      rating: Number(x.rating), clubId: num(x.club_id), logo: x.logo_url ?? null,
+      colours: [x.colour_primary ?? null, x.colour_secondary ?? null] })),
+  };
+}
+
+export type GfrLeague = { rank: number; name: string; country: string; rating: number; ours: string | null };
+
+export async function getGfrLeagues(limit = 60): Promise<{ rows: GfrLeague[]; asOf: string | null }> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select rank, name, country, rating, snapshot, tm_competition_id from gfr_league_latest
+    order by rating desc limit ${limit}`);
+  return { asOf: iso(r[0]?.snapshot),
+           rows: r.map((x) => ({ rank: Number(x.rank), name: x.name, country: x.country,
+             rating: Number(x.rating), ours: x.tm_competition_id ?? null })) };
+}
+
+export type FifaRow = { rank: number; team: string; points: number; confederation: string | null;
+                        nationId: number | null; flag: string | null };
+
+export async function getFifaRanking(limit = 211): Promise<{ rows: FifaRow[]; asOf: string | null }> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select f.rank, f.team, f.points, f.confederation, f.release, n.id as nation_id, n.flag_code
+    from fifa_ranking_latest f
+    left join nations n on extensions.unaccent(lower(n.name)) = extensions.unaccent(lower(f.team))
+    order by f.rank limit ${limit}`);
+  return { asOf: iso(r[0]?.release),
+           rows: r.map((x) => ({ rank: Number(x.rank), team: x.team, points: Number(x.points),
+             confederation: x.confederation ?? null, nationId: num(x.nation_id), flag: x.flag_code ?? null })) };
 }
