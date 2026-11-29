@@ -152,8 +152,18 @@ def _initials(name: str) -> str:
     return "".join(t[0] for t in club_key(name).split() if t not in FILLER)
 
 
+RESERVE = re.compile(r"(\b(b|ii|iii|u ?19|u ?21|u ?23|reserves?|youth|castilla|atletic|primavera)$)|(^jong\b)", re.IGNORECASE)
+
+
+def _reserve(name: str) -> bool:
+    return bool(RESERVE.search(club_key(name).strip()))
+
+
 def _score(gfr_name: str, tm_name: str) -> float:
-    """Name similarity, or a short name that is the other's initials (PSG)."""
+    """Name similarity, or a short name that is the other's initials (PSG). A reserve side
+    (Porto B, Jong AZ, Polissya II) never matches a first team, or the other way round."""
+    if _reserve(gfr_name) != _reserve(tm_name):
+        return 0.0
     s = club_similarity(gfr_name, tm_name)
     short = club_key(gfr_name).replace(" ", "")
     if 2 <= len(short) <= 4 and short == _initials(tm_name):
@@ -219,8 +229,8 @@ def keep_past_matches(clubs: pd.DataFrame) -> pd.DataFrame:
         return clubs
     clubs = clubs.copy()
     clubs["tm_club_id"] = pd.array(
-        [t if pd.notna(t) else past.get((c, s)) for c, s, t in
-         zip(clubs["country"], clubs["slug"], clubs["tm_club_id"])], dtype="Int64")
+        [t if pd.notna(t) or _reserve(n) else past.get((c, s)) for c, s, n, t in
+         zip(clubs["country"], clubs["slug"], clubs["name"], clubs["tm_club_id"])], dtype="Int64")
     return clubs
 
 

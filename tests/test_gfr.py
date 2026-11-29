@@ -99,3 +99,11 @@ def test_parse_fifa():
     assert list(f["team"]) == ["Spain", "Morocco", "San Marino"]
     assert f.loc[1, "points"] == 1791.0 and f.loc[1, "confederation"] == "CAF"
     assert pd.isna(f.loc[2, "confederation"])
+
+
+def test_reserve_sides_never_match_first_teams():
+    from mercato.sources.gfr import _score
+    assert _score("FC Porto B", "FC Porto") == 0
+    assert _score("Jong AZ Alkmaar", "AZ Alkmaar") == 0
+    assert _score("Polissya II", "Polissya Zhytomyr") == 0
+    assert _score("Benfica", "SL Benfica") > 80
