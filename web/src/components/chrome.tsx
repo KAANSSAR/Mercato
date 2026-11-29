@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getStatus } from "@/lib/data";
 import { shortDate } from "@/lib/format";
+import { SearchBox } from "./search-box";
 
 export function Header() {
   return (
@@ -14,10 +15,9 @@ export function Header() {
           <Link href="/rankings?kind=under" className="hover:text-text">Undervalued</Link>
           <Link href="/#method" className="hover:text-text">How it works</Link>
         </nav>
-        <form action="/search" className="ml-auto w-full max-w-xs">
-          <input name="q" type="search" placeholder="Search players or clubs" aria-label="Search"
-            className="w-full rounded-full border border-line bg-panel px-4 py-2 text-sm text-text placeholder:text-dim focus:border-accent focus:outline-none" />
-        </form>
+        <div className="ml-auto w-full max-w-sm">
+          <SearchBox shortcut />
+        </div>
       </div>
     </header>
   );

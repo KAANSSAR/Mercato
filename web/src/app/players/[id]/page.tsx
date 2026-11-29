@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { Projection, RangeBar, Radar, ValueHistory } from "@/components/charts";
+import { Projection, RangeBar, Radar, ValueHistory, ValueSplit } from "@/components/charts";
+import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { Gap } from "@/components/lists";
 import { Crest, Flag, PlayerPhoto } from "@/components/media";
-import { accent, layer, tint } from "@/lib/colour";
+import { chartColour } from "@/lib/colour";
 import { getPlayer, getTmHistory, topPlayerIds } from "@/lib/data";
 import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate } from "@/lib/format";
 
@@ -40,9 +41,7 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
   const [p, history] = await Promise.all([getPlayer(pid), getTmHistory(pid)]);
   if (!p) notFound();
 
-  const clubTint = tint(...p.clubColours);
-  const nationTint = tint(...p.nationColours);
-  const colour = accent(...p.clubColours);
+  const colour = chartColour(...p.clubColours);
   const proj = Array.isArray(p.components.projected_rating)
     ? (p.components.projected_rating as (number | null)[]) : [];
   const now = p.drivers.current_level ?? null;
@@ -51,14 +50,13 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
   return (
     <div className="relative isolate">
       {/* the colour layer: club over country, a soft seam between */}
-      <div aria-hidden className="absolute inset-0 -z-10"
-        style={{ background: layer(clubTint, nationTint) }} />
-      <div aria-hidden className="absolute inset-x-0 bottom-0 -z-10 h-40 bg-gradient-to-b from-transparent to-bg" />
+      <ColourLayer top={p.clubColours} bottom={p.nationColours} />
 
       <div className="mx-auto max-w-6xl px-5 pb-10 pt-10">
         {/* who */}
         <section className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-          <div className="card flex flex-col gap-6 p-6 sm:flex-row sm:items-center">
+          <div className="card relative flex flex-col gap-6 overflow-hidden p-6 pt-7 sm:flex-row sm:items-center">
+            <KitStripe colours={p.clubColours} className="absolute inset-x-0 top-0" />
             <PlayerPhoto src={p.photo} name={p.name} size={112} />
             <div className="min-w-0">
               <p className="label">{p.subPosition ?? (p.group ? POSITION[p.group] : "Player")}</p>
@@ -70,11 +68,11 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
                     {p.club}
                   </Link>
                 )}
-                {p.nation && (
-                  <span className="flex items-center gap-2">
+                {p.nation && p.nationId && (
+                  <Link href={`/nations/${p.nationId}`} className="flex items-center gap-2 hover:text-text">
                     <Flag code={p.flag} name={p.nation} />
                     {p.nation}
-                  </span>
+                  </Link>
                 )}
               </div>
             </div>
@@ -129,9 +127,8 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
               <Radar values={p.components} colour={colour} />
             </div>
             <p className="mt-2 text-xs text-dim">
-              Each spoke is a percentile against regulars in his position. Output is goals and
-              assists per 90, weighted for match difficulty and league; impact and defence are his
-              team&apos;s results with him on the pitch, against what Elo expected.
+              Each spoke is a percentile against regulars in his position; the dashed ring is the
+              typical regular. Hover a spoke for what it measures.
             </p>
           </div>
 
@@ -139,18 +136,14 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
             <p className="label">Next six seasons</p>
             <h2 className="mt-1 text-xl font-semibold">Projected rating</h2>
             <div className="mt-4">
-              <Projection now={p.rating} next={proj} colour={colour} startYear={CURRENT_SEASON} />
+              <Projection now={p.rating} next={proj} colour={colour} startYear={CURRENT_SEASON}
+                age={p.age} />
             </div>
             {now != null && ahead != null && p.p50 != null && (
               <div className="mt-auto pt-6">
                 <p className="label">Why that value</p>
-                <div className="mt-2 flex h-3 overflow-hidden rounded-full bg-panel-2">
-                  <div style={{ width: `${(now / (now + ahead)) * 100}%`, background: colour }} />
-                  <div style={{ width: `${(ahead / (now + ahead)) * 100}%`, background: colour, opacity: 0.45 }} />
-                </div>
-                <div className="num mt-2 flex justify-between text-xs text-muted">
-                  <span>This season&apos;s level {eur(now)}</span>
-                  <span>Seasons ahead {eur(ahead)}</span>
+                <div className="mt-2">
+                  <ValueSplit now={now} ahead={ahead} colour={colour} />
                 </div>
               </div>
             )}

@@ -1,4 +1,6 @@
+"use client";
 import Link from "next/link";
+import { useMemo, useState } from "react";
 import type { PlayerCard } from "@/lib/data";
 import { eur, gap, POSITION } from "@/lib/format";
 import { Crest, Flag, PlayerPhoto } from "./media";
@@ -9,10 +11,49 @@ export function Gap({ mercato, tm }: { mercato: number | null; tm: number | null
   return <span className={`num ${up ? "text-up" : "text-down"}`}>{gap(mercato, tm)}</span>;
 }
 
-/** One player per row: who, where, rating, Mercato value, Transfermarkt, gap. */
+type SortKey = "age" | "rating" | "p50" | "tm" | "gap";
+const SORT_VALUE: Record<SortKey, (p: PlayerCard) => number | null> = {
+  age: (p) => p.age,
+  rating: (p) => p.rating,
+  p50: (p) => p.p50,
+  tm: (p) => p.tm,
+  gap: (p) => (p.p50 && p.tm ? p.p50 / p.tm : null),
+};
+
+/** One player per row: who, where, rating, Mercato value, Transfermarkt, gap. Click a
+ * column heading to sort by it (again to flip); the # column keeps the original rank. */
 export function PlayerTable({ players, showClub = true, rank = false }:
     { players: PlayerCard[]; showClub?: boolean; rank?: boolean }) {
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
+  const rows = useMemo(() => {
+    const withRank = players.map((p, i) => ({ p, i }));
+    if (!sort) return withRank;
+    const val = SORT_VALUE[sort.key];
+    return [...withRank].sort((a, b) => {
+      const x = val(a.p), y = val(b.p);
+      if (x == null) return y == null ? a.i - b.i : 1;
+      if (y == null) return -1;
+      return (sort.desc ? y - x : x - y) || a.i - b.i;
+    });
+  }, [players, sort]);
   if (!players.length) return <p className="py-6 text-sm text-muted">No players yet.</p>;
+
+  const head = (key: SortKey, label: string, right = true) => {
+    const on = sort?.key === key;
+    return (
+      <th className={`py-2 pr-2 font-medium ${right ? "text-right" : ""}`}
+        aria-sort={on ? (sort!.desc ? "descending" : "ascending") : "none"}>
+        <button type="button" onClick={() => setSort(on ? { key, desc: !sort!.desc } : { key, desc: key !== "age" })}
+          className={`label inline-flex items-center gap-1 hover:text-text ${on ? "text-text" : ""}`}>
+          {label}
+          <span aria-hidden className={`text-[9px] ${on ? "opacity-100" : "opacity-30"}`}>
+            {on && !sort!.desc ? "▲" : "▼"}
+          </span>
+        </button>
+      </th>
+    );
+  };
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] text-sm">
@@ -20,15 +61,15 @@ export function PlayerTable({ players, showClub = true, rank = false }:
           <tr className="label text-left">
             {rank && <th className="py-2 pr-2 font-medium">#</th>}
             <th className="py-2 pr-2 font-medium">Player</th>
-            <th className="py-2 pr-2 font-medium">Age</th>
-            <th className="py-2 pr-2 text-right font-medium">Rating</th>
-            <th className="py-2 pr-2 text-right font-medium">Mercato</th>
-            <th className="py-2 pr-2 text-right font-medium">Transfermarkt</th>
-            <th className="py-2 text-right font-medium">Gap</th>
+            {head("age", "Age", false)}
+            {head("rating", "Rating")}
+            {head("p50", "Mercato")}
+            {head("tm", "Transfermarkt")}
+            {head("gap", "Gap")}
           </tr>
         </thead>
         <tbody>
-          {players.map((p, i) => (
+          {rows.map(({ p, i }) => (
             <tr key={p.id} className="border-t border-line hover:bg-panel-2/60">
               {rank && <td className="num py-2.5 pr-2 text-dim">{i + 1}</td>}
               <td className="py-2.5 pr-2">

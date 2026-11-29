@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PlayerTable } from "@/components/lists";
+import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { Crest } from "@/components/media";
-import { tint } from "@/lib/colour";
 import { currentClubIds, getClub, getSquad } from "@/lib/data";
 import { eur, gap, LEAGUE, LINE_OF, LINES } from "@/lib/format";
 
@@ -33,7 +33,6 @@ async function ClubView({ params }: { params: Promise<{ id: string }> }) {
   const [club, squad] = await Promise.all([getClub(cid), getSquad(cid)]);
   if (!club) notFound();
 
-  const hue = tint(...club.colours);
   const total = squad.reduce((s, p) => s + (p.p50 ?? 0), 0);
   const totalTm = squad.reduce((s, p) => s + (p.tm ?? 0), 0);
   const byLine = LINES.map((l) => ({
@@ -43,11 +42,11 @@ async function ClubView({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <div className="relative isolate">
-      {/* full club hue */}
-      <div aria-hidden className="absolute inset-0 -z-10"
-        style={{ background: hue ? `linear-gradient(to bottom, ${hue}, ${hue} 70%, transparent)` : undefined }} />
+      {/* the club's two colours, primary into secondary */}
+      <ColourLayer top={club.colours} />
       <div className="mx-auto max-w-6xl px-5 pb-10 pt-10">
-        <section className="card flex flex-col gap-6 p-6 sm:flex-row sm:items-center">
+        <section className="card relative flex flex-col gap-6 overflow-hidden p-6 pt-7 sm:flex-row sm:items-center">
+          <KitStripe colours={club.colours} className="absolute inset-x-0 top-0" />
           <Crest src={club.logo} name={club.name} size={88} />
           <div className="min-w-0 flex-1">
             <p className="label">{club.league ? LEAGUE[club.league] ?? club.league : "Club"}</p>

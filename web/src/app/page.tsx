@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { PlayerTile } from "@/components/lists";
+import { SearchBox } from "@/components/search-box";
 import { getRanking } from "@/lib/data";
 
 const ALL = ["ST", "W", "AM", "CM", "DM", "CB", "FB", "GK"];
@@ -17,11 +18,9 @@ export default function Home() {
           A fair value for every player, worked out from how he plays, with a range, the reasons
           behind it, and Transfermarkt alongside for comparison.
         </p>
-        <form action="/search" className="mt-8 flex max-w-xl gap-2">
-          <input name="q" type="search" placeholder="Try Yamal, Saka or Bayern" aria-label="Search players or clubs"
-            className="flex-1 rounded-full border border-line bg-panel px-5 py-3 text-text placeholder:text-dim focus:border-accent focus:outline-none" />
-          <button className="rounded-full bg-accent px-6 py-3 font-semibold text-accent-ink">Search</button>
-        </form>
+        <div className="mt-8 max-w-xl">
+          <SearchBox big placeholder="Try Yamal, Real Madrid or Spain" />
+        </div>
       </section>
 
       <Suspense fallback={<p className="text-muted">Loading…</p>}>

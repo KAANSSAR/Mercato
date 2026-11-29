@@ -20,9 +20,11 @@ npm run build      # what Vercel runs; builds with no database too (empty pages)
 |---|---|
 | `/` | Most valuable, undervalued by the market, how it works |
 | `/players/[id]` | Value and range against Transfermarkt, rating radar, six-season projection, value over time; club colour over country colour |
-| `/clubs/[id]` | Squad by line with values, squad value against Transfermarkt, GFR rating; club colour |
+| `/clubs/[id]` | Squad by line with values, squad value against Transfermarkt, GFR rating; club colours |
+| `/nations/[id]` | A country as a team: its players in the top five leagues by line, FIFA ranking; country colours |
 | `/rankings` | Most valuable, undervalued, overvalued, by line |
-| `/search?q=` | Players and clubs, accents ignored (migration 013) |
+| `/search?q=` | Players, clubs and countries, accents ignored (migration 013) |
+| `/api/search?q=` | JSON for the search box suggestions, each labelled Player, Club or Country |
 
 ## Design
 
