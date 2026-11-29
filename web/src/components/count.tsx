@@ -1,10 +1,11 @@
 "use client";
 import { useLayoutEffect, useRef, useState } from "react";
 
-// Counts a number up from zero the first time it scrolls into view. Takes the finished
-// text ("€176m", "+22%", "1,763", "0.89") and animates just the number inside it, keeping
-// the prefix, suffix, decimals and thousands commas. The server renders the final text, so
-// the page reads right without JavaScript and for anyone who prefers reduced motion.
+// Counts a number up from zero every time it scrolls into view (and resets as it leaves,
+// so it plays again next time). Takes the finished text ("€176m", "+22%", "1,763", "0.89")
+// and animates just the number inside it, keeping the prefix, suffix, decimals and commas.
+// The server renders the final text, so the page reads right without JavaScript and for
+// anyone who prefers reduced motion.
 
 const NUM = /^([^]*?)(\d[\d,]*(?:\.\d+)?)([^]*)$/;
 
@@ -25,7 +26,7 @@ function render(p: NonNullable<ReturnType<typeof parse>>, v: number) {
 
 const ease = (t: number) => 1 - (1 - t) ** 3;
 
-export function Count({ children, duration = 1100, className }:
+export function Count({ children, duration = 1200, className }:
     { children: string; duration?: number; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [text, setText] = useState(children);
@@ -40,8 +41,11 @@ export function Count({ children, duration = 1100, className }:
     setText(render(p, 0));
     let raf = 0;
     const io = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return;
-      io.disconnect();
+      cancelAnimationFrame(raf);
+      if (!e.isIntersecting) {
+        setText(render(p, 0));
+        return;
+      }
       const t0 = performance.now();
       const tick = (now: number) => {
         const t = Math.min(1, (now - t0) / duration);

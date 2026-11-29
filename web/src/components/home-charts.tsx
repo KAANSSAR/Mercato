@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { eur } from "@/lib/format";
 import { Tip, TipRow, useSvgPointer } from "./charts";
+import { EASE, useInView } from "./in-view";
 
 export type Format = "pct" | "signed" | "eur" | "count" | "corr";
 
@@ -42,6 +43,7 @@ export function BarChart({ categories, series, format, signed = false, details, 
   const w = 560, h = height, padL = 46, padR = 8, padT = 14, padB = 28;
   const { ref, at } = useSvgPointer(w, h);
   const [hover, setHover] = useState<number | null>(null);
+  const { ref: viewRef, inView } = useInView<HTMLDivElement>();
   const all = series.flatMap((s) => s.values);
   const lo = Math.min(0, ...all), hi = Math.max(0, ...all);
   const pad = (hi - lo) * 0.12;
@@ -60,7 +62,7 @@ export function BarChart({ categories, series, format, signed = false, details, 
   const onMove = (e: React.PointerEvent) => setHover(idx(e));
 
   return (
-    <div className="relative">
+    <div ref={viewRef} className="relative">
       <svg ref={ref} viewBox={`0 0 ${w} ${h}`} className="h-auto w-full touch-none select-none" role="img"
         aria-label={series.map((s) => s.name).join(" and ")}
         onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}
@@ -89,8 +91,12 @@ export function BarChart({ categories, series, format, signed = false, details, 
               const x = padL + i * band + band / 2 - (series.length * barW) / 2 + k * barW;
               const top = y(Math.max(0, v)), bot = y(Math.min(0, v));
               const colour = signed && series.length === 1 ? (v >= 0 ? "var(--up)" : "var(--down)") : s.colour;
+              // bars grow out of the zero line each time the chart scrolls into view
               return <rect key={s.name} x={x + 1} y={top} width={barW - 2} height={Math.max(1, bot - top)}
                 rx={3} fill={colour}
+                style={{ transformBox: "fill-box", transformOrigin: v >= 0 ? "bottom" : "top",
+                         transform: inView ? "scaleY(1)" : "scaleY(0)",
+                         transition: `transform 0.9s ${EASE} ${(i * series.length + k) * 0.06}s, opacity 0.2s` }}
                 opacity={(selected != null ? selected === i || hover === i : hover == null || hover === i) ? 0.95 : 0.4} />;
             })}
             <text x={padL + i * band + band / 2} y={h - 9} textAnchor="middle" fontSize={10}
@@ -126,6 +132,7 @@ export function LineChart({ categories, series, format, domain, details, height 
   const w = 560, h = height, padL = 46, padR = 14, padT = 14, padB = 28;
   const { ref, at } = useSvgPointer(w, h);
   const [hover, setHover] = useState<number | null>(null);
+  const { ref: viewRef, inView } = useInView<HTMLDivElement>();
   const all = series.flatMap((s) => s.values);
   if (!all.length) return <p className="py-10 text-center text-sm text-muted">Nothing selected.</p>;
   const ticks = niceTicks(domain?.[0] ?? Math.min(...all) * 0.9, domain?.[1] ?? Math.max(...all) * 1.08);
@@ -143,7 +150,7 @@ export function LineChart({ categories, series, format, domain, details, height 
   const onMove = (e: React.PointerEvent) => setHover(idx(e));
 
   return (
-    <div className="relative">
+    <div ref={viewRef} className="relative">
       <svg ref={ref} viewBox={`0 0 ${w} ${h}`} className="h-auto w-full touch-none select-none" role="img"
         aria-label={series.map((s) => s.name).join(" and ")}
         onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}
@@ -161,11 +168,16 @@ export function LineChart({ categories, series, format, domain, details, height 
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={padT} y2={h - padB} stroke="var(--dim)" />}
         {series.map((s) => (
           <g key={s.name}>
+            {/* the line draws itself left to right each time it scrolls into view */}
             <polyline points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none"
-              stroke={s.colour} strokeWidth={2.5} strokeLinejoin="round" />
+              stroke={s.colour} strokeWidth={2.5} strokeLinejoin="round" pathLength={1}
+              strokeDasharray={1} strokeDashoffset={inView ? 0 : 1}
+              style={{ transition: `stroke-dashoffset 1.4s ${EASE}` }} />
             {s.values.map((v, i) => (
               <circle key={i} cx={x(i)} cy={y(v)} r={hover === i || selected === i ? 5.5 : categories.length > 20 ? 2 : 3.5}
-                fill={hover === i || selected === i ? s.colour : "var(--bg)"} stroke={s.colour} strokeWidth={2} />
+                fill={hover === i || selected === i ? s.colour : "var(--bg)"} stroke={s.colour} strokeWidth={2}
+                style={{ opacity: inView ? 1 : 0,
+                         transition: `opacity 0.3s ${(i / Math.max(1, s.values.length - 1)) * 1.2}s` }} />
             ))}
           </g>
         ))}

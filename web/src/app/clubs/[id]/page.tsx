@@ -22,7 +22,7 @@ export async function generateMetadata(props: PageProps<"/clubs/[id]">): Promise
 
 export default function ClubPage(props: PageProps<"/clubs/[id]">) {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-6xl px-5 py-16 text-muted">Loading club…</div>}>
+    <Suspense fallback={<div className="loading mx-auto max-w-6xl px-5 py-16 text-muted">Loading club…</div>}>
       <ClubView params={props.params} />
     </Suspense>
   );
@@ -43,7 +43,7 @@ async function ClubView({ params }: { params: Promise<{ id: string }> }) {
   }));
 
   return (
-    <div className="relative isolate">
+    <div className="rise relative isolate">
       {/* the club's two colours, primary into secondary */}
       <ColourLayer top={club.colours} />
       <div className="mx-auto max-w-6xl px-5 pb-10 pt-10">

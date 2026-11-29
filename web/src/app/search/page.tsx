@@ -24,7 +24,7 @@ async function Results({ searchParams }: { searchParams: Promise<Record<string, 
   const [players, clubs, nations] = await Promise.all([searchPlayers(q), searchClubs(q), searchNations(q)]);
   const long = q.trim().length >= 2;
   return (
-    <>
+    <div className="rise">
       <p className="label">Search</p>
       <h1 className="display mt-1 text-4xl">{q ? `“${q}”` : "Search"}</h1>
       {!long && <p className="mt-4 text-muted">Type at least two letters.</p>}
@@ -40,7 +40,7 @@ async function Results({ searchParams }: { searchParams: Promise<Record<string, 
           <PlayerTable players={players} />
         </section>
       )}
-    </>
+    </div>
   );
 }
 

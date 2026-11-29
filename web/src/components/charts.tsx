@@ -3,6 +3,7 @@
 // pointer. Drawn by hand, no chart library: the data is small and the look is ours.
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { eur, shortDate } from "@/lib/format";
+import { EASE, useInView } from "./in-view";
 
 // ---------------------------------------------------------------- shared bits
 
@@ -68,6 +69,10 @@ export function Radar({ values, colour }: { values: Record<string, unknown>; col
   const size = 300, c = size / 2, r = 100;
   const { ref, at } = useSvgPointer(size, size);
   const [hover, setHover] = useState<number | null>(null);
+  const { ref: viewRef, inView } = useInView<HTMLDivElement>();
+  // the shape grows out of the centre each time it scrolls into view
+  const grow = { transformBox: "view-box" as const, transformOrigin: `${size / 2}px ${size / 2}px`,
+                 transform: inView ? "scale(1)" : "scale(0)", transition: `transform 1s ${EASE}` };
   const angle = (i: number) => -Math.PI / 2 + (i * 2 * Math.PI) / AXES.length;
   const point = (i: number, v: number) => [c + Math.cos(angle(i)) * r * v, c + Math.sin(angle(i)) * r * v];
   const vals = AXES.map((a) => {
@@ -89,7 +94,7 @@ export function Radar({ values, colour }: { values: Record<string, unknown>; col
 
   const tipAt = hover != null ? point(hover, Math.max(0.35, vals[hover] / 100)) : null;
   return (
-    <div className="relative w-full max-w-[340px]">
+    <div ref={viewRef} className="relative w-full max-w-[340px]">
       <svg ref={ref} viewBox={`0 0 ${size} ${size}`} className="h-auto w-full touch-none select-none"
         role="img" aria-label="Rating components compared with players in the same position"
         onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
@@ -104,13 +109,15 @@ export function Radar({ values, colour }: { values: Record<string, unknown>; col
           return <line key={i} x1={c} y1={c} x2={x} y2={y}
             stroke={hover === i ? "var(--muted)" : "var(--line)"} strokeWidth={1} />;
         })}
-        <polygon points={shape} fill={colour} fillOpacity={0.3} stroke={colour} strokeWidth={2}
-          strokeLinejoin="round" />
-        {vals.map((v, i) => {
-          const [x, y] = point(i, v / 100);
-          return <circle key={i} cx={x} cy={y} r={hover === i ? 5.5 : 3} fill={colour}
-            stroke="var(--bg)" strokeWidth={1.5} />;
-        })}
+        <g style={grow}>
+          <polygon points={shape} fill={colour} fillOpacity={0.3} stroke={colour} strokeWidth={2}
+            strokeLinejoin="round" />
+          {vals.map((v, i) => {
+            const [x, y] = point(i, v / 100);
+            return <circle key={i} cx={x} cy={y} r={hover === i ? 5.5 : 3} fill={colour}
+              stroke="var(--bg)" strokeWidth={1.5} />;
+          })}
+        </g>
         {AXES.map((a, i) => {
           const [x, y] = point(i, 1.27);
           const on = hover === i;
@@ -146,6 +153,7 @@ export function Projection({ now, next, colour, startYear, age }:
   const w = 520, h = 230, padX = 34, padY = 26;
   const { ref, at } = useSvgPointer(w, h);
   const [hover, setHover] = useState<number | null>(null);
+  const { ref: viewRef, inView } = useInView<HTMLDivElement>();
   const pts = [now, ...next].map((v, i) => ({ i, v }))
     .filter((p): p is { i: number; v: number } => p.v != null && Number.isFinite(p.v));
   if (pts.length < 2) return <p className="text-sm text-muted">Not enough minutes to project yet.</p>;
@@ -166,7 +174,7 @@ export function Projection({ now, next, colour, startYear, age }:
 
   const hp = pts.find((p) => p.i === hover);
   return (
-    <div className="relative">
+    <div ref={viewRef} className="relative">
       <svg ref={ref} viewBox={`0 0 ${w} ${h}`} className="h-auto w-full touch-none select-none" role="img"
         aria-label="Rating now and projected for the next six seasons"
         onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
@@ -182,11 +190,14 @@ export function Projection({ now, next, colour, startYear, age }:
             <text x={6} y={y(g) + 4} fontSize={10} fill="var(--dim)" fontFamily="var(--font-mono)">{g}</text>
           </g>
         ))}
-        <polygon points={area} fill={`url(#${gid})`} />
+        <polygon points={area} fill={`url(#${gid})`}
+          style={{ opacity: inView ? 1 : 0, transition: `opacity 1s ${EASE} 0.5s` }} />
         {hp && <line x1={x(hp.i)} x2={x(hp.i)} y1={padY - 8} y2={h - padY} stroke="var(--dim)" strokeWidth={1} />}
-        <polyline points={line} fill="none" stroke={colour} strokeWidth={2.5} strokeLinejoin="round" />
+        <polyline points={line} fill="none" stroke={colour} strokeWidth={2.5} strokeLinejoin="round"
+          pathLength={1} strokeDasharray={1} strokeDashoffset={inView ? 0 : 1}
+          style={{ transition: `stroke-dashoffset 1.4s ${EASE}` }} />
         {pts.map((p) => (
-          <g key={p.i}>
+          <g key={p.i} style={{ opacity: inView ? 1 : 0, transition: `opacity 0.4s ${(p.i / 6) * 1.2}s` }}>
             <circle cx={x(p.i)} cy={y(p.v)} r={p.i === hover ? 6 : p.i === 0 ? 5 : 3.5}
               fill={p.i === 0 || p.i === hover ? colour : "var(--bg)"} stroke={colour} strokeWidth={2} />
             {p.i !== hover && (
@@ -232,6 +243,7 @@ export function ValueHistory({ history, mercato, colour }:
   const { ref, at } = useSvgPointer(w, h + 18);
   const [span, setSpan] = useState<(typeof SPANS)[number]["key"]>("all");
   const [hover, setHover] = useState<number | null>(null);
+  const { ref: viewRef, inView } = useInView<HTMLDivElement>();
 
   const data = useMemo(() => {
     const years = SPANS.find((s) => s.key === span)!.years;
@@ -288,7 +300,7 @@ export function ValueHistory({ history, mercato, colour }:
           ))}
         </div>
       </div>
-      <div className="relative">
+      <div ref={viewRef} className="relative">
         <svg ref={ref} viewBox={`0 0 ${w} ${h + 18}`} className="h-auto w-full touch-none select-none" role="img"
           aria-label="Transfermarkt value over time, with Mercato's value today"
           onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
@@ -299,8 +311,11 @@ export function ValueHistory({ history, mercato, colour }:
                 fontFamily="var(--font-mono)">{eur(v)}</text>
             </g>
           ))}
-          <path d={area} fill="var(--muted)" fillOpacity={0.08} />
-          <path d={path} fill="none" stroke="var(--muted)" strokeWidth={2} strokeLinejoin="round" />
+          <path d={area} fill="var(--muted)" fillOpacity={0.08}
+            style={{ opacity: inView ? 1 : 0, transition: `opacity 1s ${EASE} 0.6s` }} />
+          <path d={path} fill="none" stroke="var(--muted)" strokeWidth={2} strokeLinejoin="round"
+            pathLength={1} strokeDasharray={1} strokeDashoffset={inView ? 0 : 1}
+            style={{ transition: `stroke-dashoffset 1.6s ${EASE}` }} />
           {mercato != null && (
             <g>
               <line x1={padL} x2={w - padR} y1={y(mercato)} y2={y(mercato)} stroke={colour}
@@ -351,6 +366,7 @@ export function ValueHistory({ history, mercato, colour }:
 export function RangeBar({ p10, p50, p90, tm, colour }:
     { p10: number | null; p50: number | null; p90: number | null; tm: number | null; colour: string }) {
   const [hover, setHover] = useState<string | null>(null);
+  const { ref: viewRef, inView } = useInView<HTMLDivElement>();
   if (p10 == null || p50 == null || p90 == null) return null;
   const hi = Math.max(p90, tm ?? 0) * 1.05;
   const f = (v: number) => v / hi;
@@ -362,10 +378,12 @@ export function RangeBar({ p10, p50, p90, tm, colour }:
   ];
   const hm = marks.find((m) => m.key === hover);
   return (
-    <div className="mt-4">
+    <div ref={viewRef} className="mt-4">
       <div className="relative h-2 rounded-full bg-panel-2" onPointerLeave={() => setHover(null)}>
         <div className="absolute inset-y-0 rounded-full" onPointerEnter={() => setHover("range")}
-          style={{ left: `${f(p10) * 100}%`, width: `${(f(p90) - f(p10)) * 100}%`, background: colour, opacity: hover === "range" ? 0.65 : 0.45 }} />
+          style={{ left: `${f(p10) * 100}%`, width: `${(f(p90) - f(p10)) * 100}%`, background: colour, opacity: hover === "range" ? 0.65 : 0.45,
+                   transformOrigin: "left", transform: inView ? "scaleX(1)" : "scaleX(0)",
+                   transition: `transform 1.1s ${EASE}, opacity 0.2s` }} />
         {marks.map((m) => (
           <button key={m.key} type="button" aria-label={`${m.label}: ${eur(m.v)}`}
             onPointerEnter={() => setHover(m.key)} onFocus={() => setHover(m.key)} onBlur={() => setHover(null)}
@@ -401,19 +419,22 @@ export function RangeBar({ p10, p50, p90, tm, colour }:
 /** The value split into this season's level and the seasons ahead. Hover a part. */
 export function ValueSplit({ now, ahead, colour }: { now: number; ahead: number; colour: string }) {
   const [hover, setHover] = useState<"now" | "ahead" | null>(null);
+  const { ref: viewRef, inView } = useInView<HTMLDivElement>();
   const total = now + ahead;
   const parts = [
     { key: "now" as const, v: now, label: "This season's level", opacity: 1 },
     { key: "ahead" as const, v: ahead, label: "Seasons ahead", opacity: 0.45 },
   ];
   return (
-    <div>
+    <div ref={viewRef}>
       <div className="relative flex h-3 rounded-full bg-panel-2" onPointerLeave={() => setHover(null)}>
         {parts.map((p, i) => (
           <div key={p.key} onPointerEnter={() => setHover(p.key)}
-            className={`h-full transition-opacity ${i === 0 ? "rounded-l-full" : "rounded-r-full"}`}
+            className={`h-full ${i === 0 ? "rounded-l-full" : "rounded-r-full"}`}
             style={{ width: `${(p.v / total) * 100}%`, background: colour,
-                     opacity: hover && hover !== p.key ? p.opacity * 0.5 : p.opacity }} />
+                     opacity: hover && hover !== p.key ? p.opacity * 0.5 : p.opacity,
+                     transformOrigin: "left", transform: inView ? "scaleX(1)" : "scaleX(0)",
+                     transition: `transform 0.8s ${EASE} ${i * 0.5}s, opacity 0.2s` }} />
         ))}
         {hover && (
           <Tip x={hover === "now" ? now / total / 2 : (now + ahead / 2) / total} y={0.5} below>

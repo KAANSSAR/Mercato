@@ -24,7 +24,7 @@ export async function generateMetadata(props: PageProps<"/nations/[id]">): Promi
 
 export default function NationPage(props: PageProps<"/nations/[id]">) {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-6xl px-5 py-16 text-muted">Loading country…</div>}>
+    <Suspense fallback={<div className="loading mx-auto max-w-6xl px-5 py-16 text-muted">Loading country…</div>}>
       <NationView params={props.params} />
     </Suspense>
   );
@@ -45,7 +45,7 @@ async function NationView({ params }: { params: Promise<{ id: string }> }) {
   }));
 
   return (
-    <div className="relative isolate">
+    <div className="rise relative isolate">
       <ColourLayer top={nation.colours} />
       <div className="mx-auto max-w-6xl px-5 pb-10 pt-10">
         <section className="card relative flex flex-col gap-6 overflow-hidden p-6 pt-7 sm:flex-row sm:items-center">

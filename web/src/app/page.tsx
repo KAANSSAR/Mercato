@@ -69,7 +69,7 @@ async function Lists() {
     getRanking("under", ["AM", "CM", "DM"], 4),
   ]);
   return (
-    <>
+    <div className="rise">
       <section>
         <div className="flex items-baseline justify-between">
           <h2 className="display text-3xl">Most valuable</h2>
@@ -90,6 +90,6 @@ async function Lists() {
           {[...underAtt, ...underMid].map((p) => <PlayerTile key={p.id} p={p} />)}
         </div>
       </section>
-    </>
+    </div>
   );
 }

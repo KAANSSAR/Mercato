@@ -30,7 +30,7 @@ export async function generateMetadata(props: PageProps<"/players/[id]">): Promi
 
 export default function PlayerPage(props: PageProps<"/players/[id]">) {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-6xl px-5 py-16 text-muted">Loading player…</div>}>
+    <Suspense fallback={<div className="loading mx-auto max-w-6xl px-5 py-16 text-muted">Loading player…</div>}>
       <PlayerView params={props.params} />
     </Suspense>
   );
@@ -50,7 +50,7 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
   const ahead = p.drivers.projected_years ?? null;
 
   return (
-    <div className="relative isolate">
+    <div className="rise relative isolate">
       {/* the colour layer: club over country, a soft seam between */}
       <ColourLayer top={p.clubColours} bottom={p.nationColours} />
 

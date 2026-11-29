@@ -34,7 +34,7 @@ async function Ranking({ searchParams }: { searchParams: Promise<Record<string, 
   const link = (k: string, l: string) => `/rankings?kind=${k}&line=${l}`;
 
   return (
-    <>
+    <div className="rise">
       <div className="mt-6 flex flex-wrap gap-2">
         {KINDS.map((k) => (
           <Link key={k.key} href={link(k.key, line)}
@@ -55,6 +55,6 @@ async function Ranking({ searchParams }: { searchParams: Promise<Record<string, 
       <section className="card mt-4 p-4 sm:p-6">
         <PlayerTable players={players} rank />
       </section>
-    </>
+    </div>
   );
 }
