@@ -1,15 +1,12 @@
-// Mercato's mark: an M drawn as a price line. The left peak sits lower than the right, so
-// the M reads as a value climbing to a high, with a dot on the high point.
+// Mercato's mark: an M drawn as a price line, the right peak higher than the left, so it
+// reads as a value climbing to a high. Lime, no box.
 export const MARK_PATH = "M12 50 V25 L31 42 L50 15 V50";
 
-export function LogoMark({ size = 28, className = "", tile = false }:
-    { size?: number; className?: string; tile?: boolean }) {
+export function LogoMark({ size = 28, className = "" }: { size?: number; className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" width={size} height={size} className={className} aria-hidden>
-      {tile && <rect width="64" height="64" rx="14" fill="var(--panel)" />}
+    <svg viewBox="8 11 46 43" width={size} height={size * 43 / 46} className={className} aria-hidden>
       <path d={MARK_PATH} fill="none" stroke="var(--accent)" strokeWidth="7"
         strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="50" cy="15" r="5.5" fill="var(--text)" />
     </svg>
   );
 }
