@@ -152,7 +152,7 @@ def _initials(name: str) -> str:
     return "".join(t[0] for t in club_key(name).split() if t not in FILLER)
 
 
-RESERVE = re.compile(r"(\b(b|ii|iii|u ?19|u ?21|u ?23|reserves?|youth|castilla|atletic|primavera)$)|(^jong\b)", re.IGNORECASE)
+RESERVE = re.compile(r"(\b(b|ii|iii|u ?19|u ?21|u ?23|reserves?|youth|futures|castilla|atletic|primavera)$)|(^jong\b)", re.IGNORECASE)
 
 
 def _reserve(name: str) -> bool:
@@ -215,7 +215,7 @@ def db_clubs() -> pd.DataFrame | None:
     return pd.DataFrame(rows, columns=["club_id", "name", "domestic_competition_id"])
 
 
-def keep_past_matches(clubs: pd.DataFrame) -> pd.DataFrame:
+def keep_past_matches(clubs: pd.DataFrame, overrides: pd.DataFrame | None = None) -> pd.DataFrame:
     """A club matched in an earlier snapshot keeps that match when today's name matching
     finds nothing (a renamed page, a club since relegated out of the clubs table)."""
     try:
@@ -225,6 +225,10 @@ def keep_past_matches(clubs: pd.DataFrame) -> pd.DataFrame:
                            from gfr_club_ratings where tm_club_id is not null
                            order by country, slug, snapshot desc""")
             past = {(c, s): t for c, s, t in cur.fetchall()}
+        # an override, including a blank one that unmatches a club, always wins
+        if overrides is not None:
+            for k in zip(overrides["country"], overrides["slug"]):
+                past.pop(k, None)
     except Exception:  # noqa: BLE001  no database: nothing to carry over
         return clubs
     clubs = clubs.copy()
@@ -314,7 +318,7 @@ def main():
         clubs = map_clubs(clubs, tm_clubs, overrides)
     else:
         clubs["tm_club_id"] = pd.array([None] * len(clubs), dtype="Int64")
-    clubs = keep_past_matches(clubs)
+    clubs = keep_past_matches(clubs, pd.read_csv(OVERRIDES) if OVERRIDES.exists() else None)
     print(f"GFR updated {raw['updated']}: {len(leagues)} leagues, {len(clubs)} clubs, "
           f"{int(clubs['tm_club_id'].notna().sum())} matched to Transfermarkt clubs")
     print(leagues.head(15).to_string(index=False))
