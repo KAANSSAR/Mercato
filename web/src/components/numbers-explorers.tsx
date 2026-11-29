@@ -79,7 +79,11 @@ export function GapExplorer({ bins }: { bins: { label: string; n: number; top: E
 
 export function LeagueExplorer({ leagues }:
     { leagues: { league: string; mercato: number; tm: number; players: number; top: Example[] }[] }) {
-  const [sel, setSel] = useState<number | null>(null);
+  // the Premier League is picked to start with, so the panel never opens empty
+  const [sel, setSel] = useState<number | null>(() => {
+    const i = leagues.findIndex((l) => l.league === "GB1");
+    return leagues.length ? Math.max(0, i) : null;
+  });
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const toggle = (n: string) => setHidden((h) => {
     const x = new Set(h);
@@ -94,7 +98,7 @@ export function LeagueExplorer({ leagues }:
     <Panel label="Today" title="Squad value by league"
       aside={<Legend items={[{ name: "Mercato", colour: MERCATO }, { name: "Transfermarkt", colour: TM }]}
         hidden={hidden} onToggle={toggle} />}
-      foot="Click a league for its most valuable players; click the legend to hide a series.">
+      foot="Click a league for its most valuable players (click it again to close); click the legend to hide a series.">
       <BarChart categories={leagues.map((l) => (LEAGUE[l.league] ?? l.league).replace("Premier League", "Premier Lg"))}
         series={series} format="eur" selected={sel} onSelect={setSel}
         details={leagues.map((l) => [["Players", l.players.toLocaleString("en-GB")],
