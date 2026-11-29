@@ -17,9 +17,11 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://mercato.kanishka-sarkar.com"),
 };
 
+// suppressHydrationWarning on <html>: the home intro's inline script adds a class to it
+// before React loads
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className="h-full">
+    <html lang="en" className="h-full" suppressHydrationWarning>
       <body className="flex min-h-full flex-col">
         <Header />
         <Suspense fallback={null}>
