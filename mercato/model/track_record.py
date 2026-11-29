@@ -27,7 +27,7 @@ from scipy.stats import spearmanr
 
 from mercato.model.value import VERSION, backtest_rows, fit, load, prepare, regulars
 
-YEARS = list(range(2019, 2026))  # 1 July of each; 2025 is the last with a full year after it
+FIRST_YEAR = 2019               # 1 July of each year from here, while a full year follows it
 FEE_MIN = 1_000_000              # ignore token fees
 
 
@@ -88,6 +88,14 @@ def score_year(d, year: int) -> dict | None:
     return out
 
 
+def seasons(d) -> list[int]:
+    """Every 1 July from FIRST_YEAR with at least 330 days of valuations after it, so new
+    seasons join on their own as the data grows."""
+    last = pd.to_datetime(d.valuations["date"]).max()
+    return [y for y in range(FIRST_YEAR, last.year + 1)
+            if last - pd.Timestamp(f"{y}-07-01") >= pd.Timedelta(days=330)]
+
+
 def save(results: dict[int, dict]) -> None:
     from psycopg.types.json import Jsonb
 
@@ -107,13 +115,13 @@ def save(results: dict[int, dict]) -> None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry", action="store_true", help="print only")
-    ap.add_argument("--years", type=int, nargs="*", default=YEARS)
+    ap.add_argument("--years", type=int, nargs="*", help="default: every season with a full year after it")
     args = ap.parse_args()
     d = load()
     if d.valuations is None:
         raise SystemExit("needs data/tm/player_valuations.csv")
     results = {}
-    for y in args.years:
+    for y in args.years or seasons(d):
         print(f"as of 1 July {y} ...", flush=True)
         try:
             r = score_year(d, y)

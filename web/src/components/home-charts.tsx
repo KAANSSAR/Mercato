@@ -35,9 +35,10 @@ function niceTicks(lo: number, hi: number, n = 4): number[] {
 /** Bars per category, one or two series side by side. With signed, a single series takes
  * green above zero and orange below. Hover a category for its numbers. */
 export function BarChart({ categories, series, format, signed = false, details, height = 220,
-                           note }:
+                           note, selected = null, onSelect }:
     { categories: string[]; series: Series[]; format: Format; signed?: boolean;
-      details?: [string, string][][]; height?: number; note?: string }) {
+      details?: [string, string][][]; height?: number; note?: string;
+      selected?: number | null; onSelect?: (i: number | null) => void }) {
   const w = 560, h = height, padL = 46, padR = 8, padT = 14, padB = 28;
   const { ref, at } = useSvgPointer(w, h);
   const [hover, setHover] = useState<number | null>(null);
@@ -50,18 +51,21 @@ export function BarChart({ categories, series, format, signed = false, details, 
   const band = (w - padL - padR) / categories.length;
   const barW = Math.min(44, (band * 0.7) / series.length);
 
-  function onMove(e: React.PointerEvent) {
-    const p = at(e);
-    if (!p) return;
+  function idx(e: React.PointerEvent | React.MouseEvent): number | null {
+    const p = at(e as React.PointerEvent);
+    if (!p) return null;
     const i = Math.floor((p[0] - padL) / band);
-    setHover(i >= 0 && i < categories.length ? i : null);
+    return i >= 0 && i < categories.length ? i : null;
   }
+  const onMove = (e: React.PointerEvent) => setHover(idx(e));
 
   return (
     <div className="relative">
       <svg ref={ref} viewBox={`0 0 ${w} ${h}`} className="h-auto w-full touch-none select-none" role="img"
         aria-label={series.map((s) => s.name).join(" and ")}
-        onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
+        onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}
+        onClick={(e) => { const i = idx(e); onSelect?.(i == null || i === selected ? null : i); }}
+        style={{ cursor: onSelect ? "pointer" : undefined }}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={padL} x2={w - padR} y1={y(t)} y2={y(t)} stroke="var(--line)"
@@ -70,9 +74,13 @@ export function BarChart({ categories, series, format, signed = false, details, 
               fontFamily="var(--font-mono)">{fmt(format, t)}</text>
           </g>
         ))}
-        {hover != null && (
+        {selected != null && (
+          <rect x={padL + selected * band} y={padT} width={band} height={h - padT - padB}
+            fill="var(--text)" fillOpacity={0.07} rx={6} />
+        )}
+        {hover != null && hover !== selected && (
           <rect x={padL + hover * band} y={padT} width={band} height={h - padT - padB}
-            fill="var(--text)" fillOpacity={0.04} />
+            fill="var(--text)" fillOpacity={0.04} rx={6} />
         )}
         {categories.map((c, i) => (
           <g key={c}>
@@ -82,10 +90,11 @@ export function BarChart({ categories, series, format, signed = false, details, 
               const top = y(Math.max(0, v)), bot = y(Math.min(0, v));
               const colour = signed && series.length === 1 ? (v >= 0 ? "var(--up)" : "var(--down)") : s.colour;
               return <rect key={s.name} x={x + 1} y={top} width={barW - 2} height={Math.max(1, bot - top)}
-                rx={3} fill={colour} opacity={hover == null || hover === i ? 0.9 : 0.45} />;
+                rx={3} fill={colour}
+                opacity={(selected != null ? selected === i || hover === i : hover == null || hover === i) ? 0.95 : 0.4} />;
             })}
             <text x={padL + i * band + band / 2} y={h - 9} textAnchor="middle" fontSize={10}
-              fill={hover === i ? "var(--text)" : "var(--dim)"} fontFamily="var(--font-mono)">{c}</text>
+              fill={hover === i || selected === i ? "var(--text)" : "var(--dim)"} fontFamily="var(--font-mono)">{c}</text>
           </g>
         ))}
       </svg>
@@ -100,6 +109,7 @@ export function BarChart({ categories, series, format, signed = false, details, 
             ))}
             {details?.[hover]?.map(([k, v]) => <TipRow key={k} k={k} v={v} />)}
           </div>
+          {onSelect && <p className="mt-1.5 text-[11px] text-dim">{hover === selected ? "Click to clear" : "Click to pick"}</p>}
         </Tip>
       )}
       {note && <p className="mt-1 text-xs text-dim">{note}</p>}
@@ -108,31 +118,37 @@ export function BarChart({ categories, series, format, signed = false, details, 
 }
 
 /** One or more lines over categories (years). Hover for a crosshair and the values. */
-export function LineChart({ categories, series, format, domain, details, height = 220 }:
+export function LineChart({ categories, series, format, domain, details, height = 220,
+                            selected = null, onSelect }:
     { categories: string[]; series: Series[]; format: Format; domain?: [number, number];
-      details?: [string, string][][]; height?: number }) {
+      details?: [string, string][][]; height?: number;
+      selected?: number | null; onSelect?: (i: number | null) => void }) {
   const w = 560, h = height, padL = 46, padR = 14, padT = 14, padB = 28;
   const { ref, at } = useSvgPointer(w, h);
   const [hover, setHover] = useState<number | null>(null);
   const all = series.flatMap((s) => s.values);
+  if (!all.length) return <p className="py-10 text-center text-sm text-muted">Nothing selected.</p>;
   const ticks = niceTicks(domain?.[0] ?? Math.min(...all) * 0.9, domain?.[1] ?? Math.max(...all) * 1.08);
   const y0 = ticks[0], y1 = ticks[ticks.length - 1];
   const x = (i: number) => padL + (categories.length === 1 ? 0.5 : i / (categories.length - 1)) * (w - padL - padR);
   const y = (v: number) => padT + ((y1 - v) / (y1 - y0 || 1)) * (h - padT - padB);
 
-  function onMove(e: React.PointerEvent) {
-    const p = at(e);
-    if (!p) return;
+  function idx(e: React.PointerEvent | React.MouseEvent): number | null {
+    const p = at(e as React.PointerEvent);
+    if (!p) return null;
     let best = 0;
     categories.forEach((_, i) => { if (Math.abs(x(i) - p[0]) < Math.abs(x(best) - p[0])) best = i; });
-    setHover(best);
+    return best;
   }
+  const onMove = (e: React.PointerEvent) => setHover(idx(e));
 
   return (
     <div className="relative">
       <svg ref={ref} viewBox={`0 0 ${w} ${h}`} className="h-auto w-full touch-none select-none" role="img"
         aria-label={series.map((s) => s.name).join(" and ")}
-        onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
+        onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}
+        onClick={(e) => { const i = idx(e); onSelect?.(i == null || i === selected ? null : i); }}
+        style={{ cursor: onSelect ? "pointer" : undefined }}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={padL} x2={w - padR} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeDasharray="3 4" />
@@ -140,21 +156,28 @@ export function LineChart({ categories, series, format, domain, details, height 
               fontFamily="var(--font-mono)">{fmt(format, t)}</text>
           </g>
         ))}
+        {selected != null && <rect x={x(selected) - 14} y={padT} width={28} height={h - padT - padB}
+          rx={6} fill="var(--text)" fillOpacity={0.07} />}
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={padT} y2={h - padB} stroke="var(--dim)" />}
         {series.map((s) => (
           <g key={s.name}>
             <polyline points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none"
               stroke={s.colour} strokeWidth={2.5} strokeLinejoin="round" />
             {s.values.map((v, i) => (
-              <circle key={i} cx={x(i)} cy={y(v)} r={hover === i ? 5.5 : 3.5}
-                fill={hover === i ? s.colour : "var(--bg)"} stroke={s.colour} strokeWidth={2} />
+              <circle key={i} cx={x(i)} cy={y(v)} r={hover === i || selected === i ? 5.5 : categories.length > 20 ? 2 : 3.5}
+                fill={hover === i || selected === i ? s.colour : "var(--bg)"} stroke={s.colour} strokeWidth={2} />
             ))}
           </g>
         ))}
-        {categories.map((c, i) => (
-          <text key={c} x={x(i)} y={h - 9} textAnchor="middle" fontSize={10}
-            fill={hover === i ? "var(--text)" : "var(--dim)"} fontFamily="var(--font-mono)">{c}</text>
-        ))}
+        {categories.map((c, i) => {
+          // thin the labels out when there are many points (model runs)
+          const every = Math.ceil(categories.length / 8);
+          if (i % every && i !== categories.length - 1 && i !== hover) return null;
+          const anchor = categories.length > 1 && i === 0 ? "start"
+            : categories.length > 1 && i === categories.length - 1 ? "end" : "middle";
+          return <text key={`${c}-${i}`} x={x(i)} y={h - 9} textAnchor={anchor} fontSize={10}
+            fill={hover === i || selected === i ? "var(--text)" : "var(--dim)"} fontFamily="var(--font-mono)">{c}</text>;
+        })}
       </svg>
       {hover != null && (
         <Tip x={x(hover) / w} y={y(Math.max(...series.map((s) => s.values[hover]))) / h}>
@@ -169,14 +192,41 @@ export function LineChart({ categories, series, format, domain, details, height 
   );
 }
 
-/** A legend row for a chart. */
-export function Legend({ items }: { items: { name: string; colour: string }[] }) {
+/** A legend row for a chart. With onToggle, each item is a button that hides or shows
+ * its series. */
+export function Legend({ items, hidden, onToggle }:
+    { items: { name: string; colour: string }[]; hidden?: Set<string>;
+      onToggle?: (name: string) => void }) {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-      {items.map((i) => (
-        <span key={i.name} className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm" style={{ background: i.colour }} />{i.name}
-        </span>
+      {items.map((i) => {
+        const off = hidden?.has(i.name);
+        const inner = (
+          <>
+            <span className="h-2.5 w-2.5 rounded-sm" style={{ background: off ? "transparent" : i.colour,
+              boxShadow: off ? `inset 0 0 0 1.5px ${i.colour}` : undefined }} />
+            <span className={off ? "line-through opacity-60" : ""}>{i.name}</span>
+          </>
+        );
+        return onToggle
+          ? <button key={i.name} type="button" onClick={() => onToggle(i.name)}
+              className="flex items-center gap-1.5 hover:text-text" aria-pressed={!off}>{inner}</button>
+          : <span key={i.name} className="flex items-center gap-1.5">{inner}</span>;
+      })}
+    </div>
+  );
+}
+
+/** A row of pill buttons, one selected. */
+export function Pills<T extends string | number>({ options, value, onChange }:
+    { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {options.map((o) => (
+        <button key={String(o.value)} type="button" onClick={() => onChange(o.value)}
+          className={`chip ${o.value === value ? "border-text text-text" : "hover:text-text"}`}>
+          {o.label}
+        </button>
       ))}
     </div>
   );

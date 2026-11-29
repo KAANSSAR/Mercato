@@ -1,0 +1,34 @@
+name: model
+
+# Weekly: fresh Transfermarkt dataset from the transfermarkt-datasets project's public
+# download (no login), refit the model (a new model run, so the site's values and run
+# history move), then redo the track record (a season joins on its own once a full year of
+# data follows it).
+# Once API-Football Pro is in and match data flows daily, this can run after post-match.
+on:
+  schedule:
+    - cron: "41 3 * * 1"  # Mondays 03:41 UTC
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync --extra model --extra data
+      - name: Transfermarkt dataset
+        run: |
+          curl -fsSL -o /tmp/tm.zip https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data/transfermarkt-datasets.zip
+          mkdir -p /tmp/tm data/tm
+          unzip -q -o /tmp/tm.zip -d /tmp/tm
+          find /tmp/tm -name '*.csv.gz' -exec gunzip -f {} +
+          find /tmp/tm -name '*.csv' -exec mv -f {} data/tm/ \;
+          ls -la data/tm
+      - run: uv run python -m mercato.model.value
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - run: uv run python -m mercato.model.track_record
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
