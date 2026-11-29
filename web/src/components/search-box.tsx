@@ -18,8 +18,8 @@ const KIND_LABEL: Record<Hit["kind"], string> = { player: "Player", club: "Club"
 /** Search with suggestions as you type, labelled Player, Club or Country. Enter on a
  * suggestion opens it; Enter with nothing picked goes to the full results page. */
 export function SearchBox({ placeholder = "Search players, clubs, countries", big = false,
-                            shortcut = false }:
-    { placeholder?: string; big?: boolean; shortcut?: boolean }) {
+                            shortcut = false, dropUp = false }:
+    { placeholder?: string; big?: boolean; shortcut?: boolean; dropUp?: boolean }) {
   const router = useRouter();
   const listId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -125,7 +125,7 @@ export function SearchBox({ placeholder = "Search players, clubs, countries", bi
       </div>
 
       {showPanel && (
-        <div className="absolute left-0 right-0 top-full z-40 mt-2 min-w-[300px] overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl shadow-black/50">
+        <div className={`absolute left-0 right-0 z-40 min-w-[300px] ${dropUp ? "bottom-full mb-2" : "top-full mt-2"} overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl shadow-black/50`}>
           <div className="flex gap-1.5 border-b border-line p-2.5">
             {TABS.map((t) => (
               <button key={t.key} type="button" onClick={() => { setTab(t.key); setActive(-1); input.current?.focus(); }}

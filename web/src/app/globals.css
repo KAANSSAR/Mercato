@@ -170,3 +170,52 @@ a {
 /* a card lifts above its neighbours while in use, so a chart tooltip isn't hidden under
    the next card (the reveal animation gives each card its own stacking layer) */
 .card:hover, .card:focus-within { position: relative; z-index: 5; }
+
+/* ---------------------------------------------------------------- home hero (after charlesleclerc.com) */
+
+.hero-grid {
+  --nl-w: 200px; --nl-h: 64px;   /* top-left notch */
+  --nr-w: 420px; --nr-h: 72px;   /* bottom-right notch, holds the search */
+  --slant: 24px;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+@media (max-width: 640px) {
+  .hero-grid { --nl-w: 150px; --nl-h: 52px; --nr-w: 100%; --nr-h: 68px; --slant: 18px; }
+}
+.hero-frame {
+  clip-path: polygon(
+    calc(var(--nl-w) + var(--slant)) 0, 100% 0,
+    100% calc(100% - var(--nr-h)),
+    calc(100% - var(--nr-w)) calc(100% - var(--nr-h)),
+    calc(100% - var(--nr-w) - var(--slant)) 100%,
+    0 100%, 0 var(--nl-h), var(--nl-w) var(--nl-h));
+}
+.hero-word {
+  font-weight: 600;
+  font-size: clamp(5.5rem, 23vw, 24rem);
+  line-height: 0.8;
+  letter-spacing: -0.01em;
+  text-shadow: 0 6px 40px rgb(0 0 0 / 0.25);
+  animation: rise 1.3s cubic-bezier(0.16, 0.8, 0.24, 1) 0.1s both;
+}
+.stagger-1 { animation: fade-up 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.5s both; }
+.stagger-2 { animation: fade-up 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.8s both; }
+@keyframes scroll-line { 0% { transform: scaleY(0); transform-origin: top; } 50% { transform: scaleY(1); transform-origin: top; } 51% { transform-origin: bottom; } 100% { transform: scaleY(0); transform-origin: bottom; } }
+.scroll-line { animation: scroll-line 2s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+
+/* angled shards that sweep across the film on each cut: each grows in from the right,
+   then shrinks away to the left, in the page's own colour so they read as cut-outs */
+@keyframes shard {
+  0% { transform: skewX(-24deg) scaleX(0); transform-origin: right; }
+  45% { transform: skewX(-24deg) scaleX(1); transform-origin: right; }
+  46% { transform: skewX(-24deg) scaleX(1); transform-origin: left; }
+  100% { transform: skewX(-24deg) scaleX(0); transform-origin: left; }
+}
+.shard { position: absolute; background: var(--bg); animation: shard 0.85s cubic-bezier(0.7, 0, 0.3, 1) both; }
+.shard-1 { top: 9%; height: 20%; left: 42%; width: 66%; }
+.shard-2 { top: 40%; height: 15%; left: -8%; width: 52%; animation-delay: 0.06s; }
+.shard-3 { top: 66%; height: 24%; left: 28%; width: 58%; animation-delay: 0.12s; }
