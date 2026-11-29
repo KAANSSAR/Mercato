@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Loader } from "@/components/logo";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PlayerTable } from "@/components/lists";
@@ -18,7 +19,7 @@ export default function RankingsPage(props: PageProps<"/rankings">) {
     <div className="mx-auto max-w-6xl px-5 pb-10 pt-10">
       <p className="label">Rankings</p>
       <h1 className="display mt-1 text-5xl">Who&apos;s worth what</h1>
-      <Suspense fallback={<p className="mt-8 text-muted">Loading…</p>}>
+      <Suspense fallback={<Loader label="Loading rankings" />}>
         <Ranking searchParams={props.searchParams} />
       </Suspense>
     </div>

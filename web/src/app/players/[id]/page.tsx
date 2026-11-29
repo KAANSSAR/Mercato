@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Loader } from "@/components/logo";
 import { Count } from "@/components/count";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -30,7 +31,7 @@ export async function generateMetadata(props: PageProps<"/players/[id]">): Promi
 
 export default function PlayerPage(props: PageProps<"/players/[id]">) {
   return (
-    <Suspense fallback={<div className="loading mx-auto max-w-6xl px-5 py-16 text-muted">Loading player…</div>}>
+    <Suspense fallback={<Loader label="Loading player" />}>
       <PlayerView params={props.params} />
     </Suspense>
   );

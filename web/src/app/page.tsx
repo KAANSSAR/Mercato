@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { Loader } from "@/components/logo";
 import { Suspense } from "react";
 import { PlayerTile } from "@/components/lists";
 import { Hero } from "@/components/hero";
+import { Intro } from "@/components/intro";
 import { MercatoNumbers } from "@/components/mercato-numbers";
 import { Ticker } from "@/components/ticker";
 import { getRanking } from "@/lib/data";
@@ -11,13 +13,14 @@ const ALL = ["ST", "W", "AM", "CM", "DM", "CB", "FB", "GK"];
 export default function Home() {
   return (
     <>
+    <Intro />
     <Hero />
     <Suspense fallback={<div className="h-11 border-y border-line" />}>
       <Ticker />
     </Suspense>
     <div id="lists" className="mx-auto mt-12 max-w-6xl scroll-mt-20 px-5 pb-10">
 
-      <Suspense fallback={<p className="text-muted">Loading…</p>}>
+      <Suspense fallback={<Loader />}>
         <Lists />
       </Suspense>
 

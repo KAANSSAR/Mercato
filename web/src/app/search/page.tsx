@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Loader } from "@/components/logo";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PlayerTable } from "@/components/lists";
@@ -11,7 +12,7 @@ export const metadata: Metadata = { title: "Search" };
 export default function SearchPage(props: PageProps<"/search">) {
   return (
     <div className="mx-auto max-w-6xl px-5 pb-10 pt-10">
-      <Suspense fallback={<p className="text-muted">Searching…</p>}>
+      <Suspense fallback={<Loader label="Searching" />}>
         <Results searchParams={props.searchParams} />
       </Suspense>
     </div>

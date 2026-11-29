@@ -204,3 +204,26 @@ a {
   color: var(--accent);
   filter: drop-shadow(0 8px 40px rgb(0 0 0 / 0.35));
 }
+
+/* ---------------------------------------------------------------- loader (components/logo.tsx) */
+@keyframes loader-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+.loader-dots::after { content: ""; animation: loader-dots 1.6s steps(1) infinite; display: inline-block; width: 1.2em; text-align: left; }
+
+/* ---------------------------------------------------------------- home intro (components/intro.tsx) */
+.intro { position: fixed; inset: 0; z-index: 100; pointer-events: none; animation: intro-done 0s linear 3.2s forwards; }
+.intro-seen .intro { display: none; }
+/* the header sits outside the page's layer, so it waits under the intro until the columns open */
+.intro-play header { animation: intro-header 0.4s ease-out 1.9s both; }
+@keyframes intro-header { from { opacity: 0; visibility: hidden; } }
+@keyframes intro-done { to { visibility: hidden; } }
+.intro-cols { position: absolute; inset: 0; display: flex; }
+.intro-col { position: relative; flex: 1; }
+.intro-col::before, .intro-col::after { content: ""; position: absolute; left: -0.5px; right: -0.5px; height: calc(50% + 1px); background: var(--bg); }
+.intro-col::before { top: 0; transform-origin: top; animation: intro-shut 0.55s cubic-bezier(0.7, 0, 0.2, 1) var(--up) forwards; }
+.intro-col::after { bottom: 0; transform-origin: bottom; animation: intro-shut 0.55s cubic-bezier(0.7, 0, 0.2, 1) var(--down) forwards; }
+@keyframes intro-shut { to { transform: scaleY(0); } }
+.intro-mark { position: absolute; inset: 0; display: grid; place-items: center; animation: intro-mark 0.25s ease-in 1.6s forwards; }
+@keyframes intro-mark { to { opacity: 0; transform: scaleY(2.5); } }
+.intro-flash { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: var(--accent); transform: scaleX(0); animation: intro-flash 0.45s cubic-bezier(0.7, 0, 0.2, 1) 1.62s forwards; }
+@keyframes intro-flash { 50% { transform: scaleX(1); opacity: 1; } to { transform: scaleX(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .intro { display: none; } .intro-play header { animation: none; } }

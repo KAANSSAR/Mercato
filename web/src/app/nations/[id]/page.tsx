@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Loader } from "@/components/logo";
 import { Count } from "@/components/count";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -24,7 +25,7 @@ export async function generateMetadata(props: PageProps<"/nations/[id]">): Promi
 
 export default function NationPage(props: PageProps<"/nations/[id]">) {
   return (
-    <Suspense fallback={<div className="loading mx-auto max-w-6xl px-5 py-16 text-muted">Loading country…</div>}>
+    <Suspense fallback={<Loader label="Loading country" />}>
       <NationView params={props.params} />
     </Suspense>
   );
