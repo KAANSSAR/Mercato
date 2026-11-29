@@ -386,13 +386,17 @@ def _last_value(val: pd.DataFrame, lo, hi) -> pd.DataFrame:
     return s.sort_values("date").groupby("player_id").tail(1)
 
 
-def backtest_rows(d: Data, horizon_days: int = 365):
-    """Players at a top-5 club a year before the newest valuations, with their Transfermarkt
-    value then (tm_value) and a year later (tm_later)."""
+def backtest_rows(d: Data, horizon_days: int = 365, t0=None):
+    """Players at a top-5 club on t0 (default: a year before the newest valuations), with
+    their Transfermarkt value then (tm_value) and about a year later (tm_later)."""
     val = d.valuations.copy()
     val["date"] = pd.to_datetime(val["date"])
-    end = val["date"].max()
-    t0 = end - pd.Timedelta(days=horizon_days)
+    if t0 is None:
+        end = val["date"].max()
+        t0 = end - pd.Timedelta(days=horizon_days)
+    else:
+        t0 = pd.Timestamp(t0)
+        end = min(val["date"].max(), t0 + pd.Timedelta(days=horizon_days + 90))
     then = _last_value(val, t0 - pd.Timedelta(days=200), t0)
     later = _last_value(val, t0 + pd.Timedelta(days=90), end)
     club_col = "current_club_id" if "current_club_id" in then else None

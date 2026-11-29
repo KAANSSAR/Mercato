@@ -328,3 +328,98 @@ export async function currentClubIds(): Promise<number[]> {
   const r = await rows((db) => db`select id from clubs where current_top5 order by id`);
   return r.map((x) => Number(x.id));
 }
+
+// ---------------------------------------------------------------- Mercato itself
+
+export type ModelStats = {
+  version: string | null;
+  runAt: string | null;
+  players: number;
+  confident: number;
+  rankAgreement: number | null;
+  within50: number | null;
+  clubs: number;
+  gapBins: { label: string; n: number }[];
+  leagues: { league: string; mercato: number; tm: number; players: number }[];
+};
+
+const GAP_BINS = ["−50% or more", "−50 to −20%", "−20 to 0%", "0 to +20%", "+20 to +50%", "+50% or more"];
+
+export async function getModelStats(): Promise<ModelStats | null> {
+  "use cache";
+  cacheLife("hours");
+  // current top five players with a confident value and a Transfermarkt value to compare
+  const base = (db: postgres.Sql) => db`
+    select v.p50_eur::float8 as p, t.value_eur::float8 as tm, c.tm_competition as league,
+           v.low_confidence
+    from valuations v
+    join players p on p.mercato_id = v.mercato_id and p.current_top5
+    left join clubs c on c.id = p.club_id
+    left join lateral (select value_eur from tm_values tv where tv.mercato_id = p.mercato_id
+                       order by as_of desc limit 1) t on true
+    where v.model_run_id = (select max(id) from model_runs)`;
+  const [head, bins, leagues, run] = await Promise.all([
+    rows((db) => db`
+      with x as (${base(db)}),
+      r as (select rank() over (order by p) as rp, rank() over (order by tm) as rt, p, tm
+            from x where not low_confidence and tm > 0)
+      select (select count(*) from x) as players,
+             (select count(*) from x where not low_confidence) as confident,
+             (select corr(rp, rt) from r) as rank_agreement,
+             (select avg((abs(ln(p / tm)) <= ln(1.5))::int) from r) as within50,
+             (select count(distinct club_id) from players where current_top5) as clubs`),
+    rows((db) => db`
+      with x as (${base(db)})
+      select width_bucket(ln(p / tm), array[ln(0.5), ln(0.8), 0, ln(1.2), ln(1.5)]) as b,
+             count(*) as n
+      from x where not low_confidence and tm > 0 group by 1 order by 1`),
+    rows((db) => db`
+      with x as (${base(db)})
+      select league, sum(p) as mercato, sum(tm) as tm, count(*) as players
+      from x where league = any(${["GB1", "ES1", "IT1", "L1", "FR1"]}::text[])
+      group by league order by sum(p) desc`),
+    rows((db) => db`select version, run_at from model_runs order by id desc limit 1`),
+  ]);
+  if (!head.length || !Number(head[0].players)) return null;
+  const counts = new Map(bins.map((b) => [Number(b.b), Number(b.n)]));
+  return {
+    version: run[0]?.version ?? null, runAt: iso(run[0]?.run_at),
+    players: Number(head[0].players), confident: Number(head[0].confident),
+    rankAgreement: num(head[0].rank_agreement), within50: num(head[0].within50),
+    clubs: Number(head[0].clubs),
+    gapBins: GAP_BINS.map((label, i) => ({ label, n: counts.get(i) ?? 0 })),
+    leagues: leagues.map((l) => ({ league: l.league, mercato: Number(l.mercato), tm: Number(l.tm),
+                                   players: Number(l.players) })),
+  };
+}
+
+export type TrackYear = {
+  year: number;
+  players: number;
+  followed: number;
+  rankAgreement: number;
+  quintiles: number[];
+  spread: number;
+  topBeatPeers: number;
+  fees: { sales: number; mercatoMiss: number; tmMiss: number; mercatoCloser: number;
+          withinHalfMercato: number; withinHalfTm: number } | null;
+};
+
+export async function getTrackRecord(): Promise<TrackYear[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`select as_of, metrics from track_record order by as_of`);
+  return r.map((x) => {
+    const m = x.metrics as Record<string, unknown>;
+    const f = m.fees as Record<string, number> | undefined;
+    return {
+      year: Number(iso(x.as_of)!.slice(0, 4)),
+      players: Number(m.players), followed: Number(m.followed ?? 0),
+      rankAgreement: Number(m.rank_agreement), quintiles: (m.quintiles as number[]) ?? [],
+      spread: Number(m.spread), topBeatPeers: Number(m.top_beat_peers),
+      fees: f ? { sales: f.sales, mercatoMiss: f.mercato_miss, tmMiss: f.tm_miss,
+                  mercatoCloser: f.mercato_closer, withinHalfMercato: f.within_half_mercato,
+                  withinHalfTm: f.within_half_tm } : null,
+    };
+  });
+}

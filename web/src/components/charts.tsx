@@ -7,7 +7,7 @@ import { eur, shortDate } from "@/lib/format";
 // ---------------------------------------------------------------- shared bits
 
 /** Pointer position in the SVG's own viewBox units. */
-function useSvgPointer(w: number, h: number) {
+export function useSvgPointer(w: number, h: number) {
   const ref = useRef<SVGSVGElement>(null);
   const at = (e: React.PointerEvent): [number, number] | null => {
     const r = ref.current?.getBoundingClientRect();
@@ -19,7 +19,7 @@ function useSvgPointer(w: number, h: number) {
 
 /** A tooltip pinned to a point in the chart, given as fractions of its width and height.
  * It flips to the left of the point past the middle, so it never runs off the card. */
-function Tip({ x, y, children, below = false }:
+export function Tip({ x, y, children, below = false }:
     { x: number; y: number; children: ReactNode; below?: boolean }) {
   const right = x > 0.6;
   return (
@@ -33,7 +33,7 @@ function Tip({ x, y, children, below = false }:
   );
 }
 
-function TipRow({ k, v, colour }: { k: string; v: ReactNode; colour?: string }) {
+export function TipRow({ k, v, colour }: { k: string; v: ReactNode; colour?: string }) {
   return (
     <div className="flex items-center justify-between gap-4 whitespace-nowrap">
       <span className="flex items-center gap-1.5 text-muted">

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { PlayerTile } from "@/components/lists";
+import { MercatoNumbers } from "@/components/mercato-numbers";
 import { SearchBox } from "@/components/search-box";
 import { getRanking } from "@/lib/data";
 
@@ -42,11 +43,11 @@ export default function Home() {
             </div>
           ))}
         </div>
-        <p className="mt-4 text-sm text-dim">
-          Tested honestly: a year back, the players Mercato rated furthest above Transfermarkt
-          went on to rise about 25% more in Transfermarkt&apos;s eyes than the ones it rated furthest below.
-        </p>
       </section>
+
+      <Suspense fallback={null}>
+        <MercatoNumbers />
+      </Suspense>
     </div>
   );
 }
