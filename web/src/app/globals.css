@@ -210,8 +210,8 @@ a {
 .loader-dots::after { content: ""; animation: loader-dots 1.6s steps(1) infinite; display: inline-block; width: 1.2em; text-align: left; }
 
 /* ---------------------------------------------------------------- home intro (components/intro.tsx) */
-.intro { position: fixed; inset: 0; z-index: 100; pointer-events: none; animation: intro-done 0s linear 3.2s forwards; }
-.intro-seen .intro { display: none; }
+.intro { display: none; }
+.intro-play .intro { display: block; position: fixed; inset: 0; z-index: 100; pointer-events: none; animation: intro-done 0s linear 3.2s forwards; }
 /* the header sits outside the page's layer, so it waits under the intro until the columns open */
 .intro-play header { animation: intro-header 0.4s ease-out 1.9s both; }
 @keyframes intro-header { from { opacity: 0; visibility: hidden; } }

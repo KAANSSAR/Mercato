@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getStatus } from "@/lib/data";
 import { shortDate } from "@/lib/format";
 import { LogoMark } from "./logo";
+import { SectionLink } from "./section-link";
 import { SearchBox } from "./search-box";
 
 export function Header() {
@@ -15,7 +16,7 @@ export function Header() {
         <nav className="hidden gap-5 text-sm text-muted sm:flex">
           <Link href="/rankings" className="hover:text-text">Rankings</Link>
           <Link href="/rankings?kind=under" className="hover:text-text">Undervalued</Link>
-          <Link href="/#method" className="hover:text-text">How it works</Link>
+          <SectionLink id="method" className="hover:text-text">How it works</SectionLink>
         </nav>
         <div className="ml-auto w-full max-w-sm">
           <SearchBox shortcut />
