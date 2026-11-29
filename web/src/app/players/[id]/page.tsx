@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Count } from "@/components/count";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -82,11 +83,11 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
           {/* what he's worth */}
           <div className="card p-6" style={{ borderColor: colour }}>
             <p className="label">Mercato value</p>
-            <p className="display mt-2 text-6xl normal-case">{eur(p.p50)}</p>
+            <p className="display mt-2 text-6xl normal-case"><Count duration={1400}>{eur(p.p50)}</Count></p>
             <RangeBar p10={p.p10} p50={p.p50} p90={p.p90} tm={p.tm} colour={colour} />
             <div className="mt-5 flex items-center justify-between border-t border-line pt-4 text-sm">
               <span className="text-muted">
-                Transfermarkt <span className="num text-text">{eur(p.tm)}</span>
+                Transfermarkt <Count className="num text-text">{eur(p.tm)}</Count>
                 {p.tmAsOf && <span className="text-dim"> ({shortDate(p.tmAsOf)})</span>}
               </span>
               <span className="chip"><Gap mercato={p.p50} tm={p.tm} /> vs TM</span>
@@ -117,7 +118,7 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
           ].map(([k, v]) => (
             <div key={k} className="bg-panel/60 p-4">
               <p className="label">{k}</p>
-              <p className="num mt-1 text-lg">{v}</p>
+              <p className="num mt-1 text-lg">{k === "Contract end" ? v : <Count>{v}</Count>}</p>
             </div>
           ))}
         </section>

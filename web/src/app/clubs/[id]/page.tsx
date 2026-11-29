@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Count } from "@/components/count";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PlayerTable } from "@/components/lists";
@@ -56,16 +57,16 @@ async function ClubView({ params }: { params: Promise<{ id: string }> }) {
           <div className="grid grid-cols-3 gap-6 text-right sm:text-left">
             <div>
               <p className="label">Squad value</p>
-              <p className="num mt-1 text-2xl font-semibold">{eur(total)}</p>
+              <p className="num mt-1 text-2xl font-semibold"><Count>{eur(total)}</Count></p>
             </div>
             <div>
               <p className="label">Transfermarkt</p>
-              <p className="num mt-1 text-2xl text-muted">{eur(totalTm)}</p>
-              <p className="num text-xs text-muted">{gap(total, totalTm)}</p>
+              <p className="num mt-1 text-2xl text-muted"><Count>{eur(totalTm)}</Count></p>
+              <p className="num text-xs text-muted"><Count>{gap(total, totalTm)}</Count></p>
             </div>
             <div>
               <p className="label">GFR rating</p>
-              <p className="num mt-1 text-2xl">{club.gfrRating?.toFixed(1) ?? "–"}</p>
+              <p className="num mt-1 text-2xl"><Count>{club.gfrRating?.toFixed(1) ?? "–"}</Count></p>
               {club.gfrRank && <p className="num text-xs text-muted">#{club.gfrRank} in the world</p>}
             </div>
           </div>

@@ -1,16 +1,20 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { PlayerTile } from "@/components/lists";
+import { HeroBackdrop } from "@/components/hero-backdrop";
 import { MercatoNumbers } from "@/components/mercato-numbers";
 import { SearchBox } from "@/components/search-box";
+import { Ticker } from "@/components/ticker";
 import { getRanking } from "@/lib/data";
 
 const ALL = ["ST", "W", "AM", "CM", "DM", "CB", "FB", "GK"];
 
 export default function Home() {
   return (
-    <div className="mx-auto max-w-6xl px-5 pb-10">
-      <section className="pb-12 pt-16 sm:pt-24">
+    <>
+    <div className="relative isolate">
+      <HeroBackdrop />
+      <section className="stagger mx-auto max-w-6xl px-5 pb-16 pt-16 sm:pt-24">
         <p className="label text-accent">Mercato · Europe&apos;s top five leagues</p>
         <h1 className="display mt-4 max-w-4xl text-6xl sm:text-8xl">
           What is a footballer actually worth?
@@ -23,6 +27,11 @@ export default function Home() {
           <SearchBox big placeholder="Try Yamal, Real Madrid or Spain" />
         </div>
       </section>
+    </div>
+    <Suspense fallback={<div className="h-11 border-y border-line" />}>
+      <Ticker />
+    </Suspense>
+    <div className="mx-auto mt-12 max-w-6xl px-5 pb-10">
 
       <Suspense fallback={<p className="text-muted">Loading…</p>}>
         <Lists />
@@ -49,6 +58,7 @@ export default function Home() {
         <MercatoNumbers />
       </Suspense>
     </div>
+    </>
   );
 }
 

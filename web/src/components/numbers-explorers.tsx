@@ -3,6 +3,7 @@
 // The interactive parts of the home page's Mercato numbers: pick a bar to see who's in it,
 // pick a season and every track record chart follows, toggle series on and off.
 import Link from "next/link";
+import { Count } from "./count";
 import { useState } from "react";
 import type { Example, FeeCheck, RunPoint, TrackYear } from "@/lib/data";
 import { eur, initials, LEAGUE, shortDate } from "@/lib/format";
@@ -48,7 +49,7 @@ function ExampleList({ title, players }: { title: string; players: Example[] }) 
                 <span className="block truncate text-sm">{p.name}</span>
                 <span className="block truncate text-xs text-muted">{p.club}</span>
               </span>
-              <span className="num text-sm font-semibold">{eur(p.p50)}</span>
+              <Count className="num text-sm font-semibold">{eur(p.p50)}</Count>
               <span className="num w-16 text-right text-xs text-muted">{p.tm ? signed(p.p50 / p.tm - 1) : "–"}</span>
             </Link>
           </li>

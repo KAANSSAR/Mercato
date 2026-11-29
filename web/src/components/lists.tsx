@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Count } from "./count";
 import { useMemo, useState } from "react";
 import type { PlayerCard } from "@/lib/data";
 import { eur, gap, POSITION } from "@/lib/format";
@@ -8,7 +9,7 @@ import { Crest, Flag, PlayerPhoto } from "./media";
 export function Gap({ mercato, tm }: { mercato: number | null; tm: number | null }) {
   if (!mercato || !tm) return <span className="num text-dim">–</span>;
   const up = mercato >= tm;
-  return <span className={`num ${up ? "text-up" : "text-down"}`}>{gap(mercato, tm)}</span>;
+  return <Count className={`num ${up ? "text-up" : "text-down"}`}>{gap(mercato, tm)}</Count>;
 }
 
 type SortKey = "age" | "rating" | "p50" | "tm" | "gap";
@@ -92,11 +93,11 @@ export function PlayerTable({ players, showClub = true, rank = false }:
                 </Link>
               </td>
               <td className="num py-2.5 pr-2 text-muted">{p.age ?? "–"}</td>
-              <td className="num py-2.5 pr-2 text-right text-muted">{p.rating != null ? Math.round(p.rating) : "–"}</td>
+              <td className="num py-2.5 pr-2 text-right text-muted"><Count>{p.rating != null ? String(Math.round(p.rating)) : "–"}</Count></td>
               <td className="num py-2.5 pr-2 text-right font-semibold text-text">
-                {p.lowConfidence ? <span className="text-dim" title="Too few minutes to value reliably">{eur(p.p50)}*</span> : eur(p.p50)}
+                {p.lowConfidence ? <span className="text-dim" title="Too few minutes to value reliably"><Count>{eur(p.p50)}</Count>*</span> : <Count>{eur(p.p50)}</Count>}
               </td>
-              <td className="num py-2.5 pr-2 text-right text-muted">{eur(p.tm)}</td>
+              <td className="num py-2.5 pr-2 text-right text-muted"><Count>{eur(p.tm)}</Count></td>
               <td className="py-2.5 text-right"><Gap mercato={p.p50} tm={p.tm} /></td>
             </tr>
           ))}
@@ -119,7 +120,7 @@ export function PlayerTile({ p }: { p: PlayerCard }) {
         </span>
       </span>
       <span className="text-right">
-        <span className="num block text-base font-semibold">{eur(p.p50)}</span>
+        <Count className="num block text-base font-semibold">{eur(p.p50)}</Count>
         <span className="text-xs"><Gap mercato={p.p50} tm={p.tm} /></span>
       </span>
     </Link>

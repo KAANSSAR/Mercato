@@ -1,4 +1,5 @@
 import { getModelStats, getRunHistory, getTrackRecord } from "@/lib/data";
+import { Count } from "./count";
 import { eur, shortDate } from "@/lib/format";
 import { GapExplorer, LeagueExplorer, RunHistory, TrackExplorer } from "./numbers-explorers";
 
@@ -15,7 +16,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   return (
     <div className="card p-5">
       <p className="label">{label}</p>
-      <p className="num mt-2 text-3xl font-semibold">{value}</p>
+      <p className="num mt-2 text-3xl font-semibold"><Count>{value}</Count></p>
       {sub && <p className="mt-1 text-xs text-muted">{sub}</p>}
     </div>
   );

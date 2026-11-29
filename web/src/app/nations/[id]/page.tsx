@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Count } from "@/components/count";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ColourLayer, KitStripe } from "@/components/colour-layer";
@@ -60,17 +61,17 @@ async function NationView({ params }: { params: Promise<{ id: string }> }) {
           <div className="grid grid-cols-3 gap-6 text-right sm:text-left">
             <div>
               <p className="label">Player pool</p>
-              <p className="num mt-1 text-2xl font-semibold">{eur(total)}</p>
+              <p className="num mt-1 text-2xl font-semibold"><Count>{eur(total)}</Count></p>
               <p className="num text-xs text-muted">{players.length} in the top 5</p>
             </div>
             <div>
               <p className="label">Transfermarkt</p>
-              <p className="num mt-1 text-2xl text-muted">{eur(totalTm)}</p>
-              <p className="num text-xs text-muted">{gap(total, totalTm)}</p>
+              <p className="num mt-1 text-2xl text-muted"><Count>{eur(totalTm)}</Count></p>
+              <p className="num text-xs text-muted"><Count>{gap(total, totalTm)}</Count></p>
             </div>
             <div>
               <p className="label">FIFA ranking</p>
-              <p className="num mt-1 text-2xl">{nation.fifaRank ? `#${nation.fifaRank}` : "–"}</p>
+              <p className="num mt-1 text-2xl"><Count>{nation.fifaRank ? `#${nation.fifaRank}` : "–"}</Count></p>
               {nation.fifaPoints != null && (
                 <p className="num text-xs text-muted">{nation.fifaPoints.toFixed(0)} pts</p>
               )}
