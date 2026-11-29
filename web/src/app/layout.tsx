@@ -9,6 +9,7 @@ import "@fontsource/jetbrains-mono/500.css";
 import "flag-icons/css/flag-icons.min.css";
 import "./globals.css";
 import { Footer, Header, LiveBanner } from "@/components/chrome";
+import { INTRO_SCRIPT } from "@/components/intro";
 
 export const metadata: Metadata = {
   title: { default: "Mercato: what is a footballer actually worth?", template: "%s | Mercato" },
@@ -22,6 +23,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className="h-full" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col">
         <Header />
         <Suspense fallback={null}>

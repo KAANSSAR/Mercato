@@ -5,8 +5,8 @@ import { IntroMark } from "./logo";
 // candles snap into the M and break apart, a lime line flashes across the middle, then the
 // screen opens in columns from the middle line, alternating (one opens upward first, the
 // next downward first), the columns nearest the centre first. It plays only when the home
-// page is the page the browser loads: the inline script, which runs only on that first
-// parse (never when React renders the page during in-site navigation), marks <html> with
+// page is the page the browser loads: INTRO_SCRIPT, inline in the root layout's <head> so
+// it runs only on that first parse (never during in-site navigation), marks <html> with
 // intro-play, and the overlay shows only under that mark. IntroDone takes the mark off when
 // it ends, so coming back to the home page later never replays it.
 
@@ -17,8 +17,6 @@ export function Intro() {
   const mid = (COLS - 1) / 2;
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html:
-        "try{if(!sessionStorage.getItem('mercato-intro')){sessionStorage.setItem('mercato-intro','1');document.documentElement.classList.add('intro-play')}}catch(e){}" }} />
       <div className="intro" aria-hidden>
         <div className="intro-cols">
           {Array.from({ length: COLS }, (_, i) => {
@@ -35,3 +33,9 @@ export function Intro() {
     </>
   );
 }
+
+/** Runs once in <head> on a real page load: marks <html> for the intro on the home page,
+ *  once per visit. Lives in the root layout because React won't run a <script> it renders
+ *  on the client, and warns about one inside a page. */
+export const INTRO_SCRIPT =
+  "try{if(location.pathname==='/'&&!sessionStorage.getItem('mercato-intro')){sessionStorage.setItem('mercato-intro','1');document.documentElement.classList.add('intro-play')}}catch(e){}";
