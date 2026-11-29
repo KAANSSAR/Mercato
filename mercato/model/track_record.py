@@ -11,8 +11,9 @@ Per year:
 - quintiles: Transfermarkt's move over the next year for five groups, from the players Mercato
   rated furthest below Transfermarkt to furthest above, against peers of the same line and age
 - spread: top group minus bottom group; positive means the market moved Mercato's way
-- fees: for players sold in the next year, how far Mercato's value and Transfermarkt's value
-  were from the fee actually paid (median miss), and how often Mercato was closer
+- fees: for regulars sold in the next year, how far Mercato's value and Transfermarkt's value
+  were from the fee actually paid (median miss and direction), and how often Mercato was
+  closer; fees_all is the same over every player valued
 
 Each year refits the whole model, so a full run takes a while (a few minutes a year).
 """
@@ -63,15 +64,23 @@ def score_year(d, year: int) -> dict | None:
     t["date"] = pd.to_datetime(t["transfer_date"])
     t = t[(t["date"] > t0) & (t["date"] <= t0 + pd.Timedelta(days=365)) & (t["fee"] >= FEE_MIN)]
     t = t.sort_values("date").groupby("player_id").head(1)
-    f = v.merge(t[["player_id", "fee"]], on="player_id")
-    f = f[f["tm_value"] > 0]
-    if len(f) >= 20:
-        miss_m = np.abs(np.log(f["p50"] / f["fee"]))
-        miss_t = np.abs(np.log(f["tm_value"] / f["fee"]))
-        out["fees"] = {
+    # regulars with a confident value: the players Mercato claims to value from their
+    # football (a bench player's fee is a bet on potential, which Mercato doesn't price);
+    # everyone too, for reference
+    for key, pool in (("fees", reg), ("fees_all", v)):
+        f = pool.merge(t[["player_id", "fee"]], on="player_id")
+        f = f[f["tm_value"] > 0]
+        if len(f) < 20:
+            continue
+        log_m, log_t = np.log(f["p50"] / f["fee"]), np.log(f["tm_value"] / f["fee"])
+        miss_m, miss_t = np.abs(log_m), np.abs(log_t)
+        out[key] = {
             "sales": len(f),
             "mercato_miss": round(float(np.exp(miss_m.median()) - 1), 4),
             "tm_miss": round(float(np.exp(miss_t.median()) - 1), 4),
+            # typical direction: below zero means the value sat under the fee
+            "mercato_bias": round(float(np.exp(log_m.median()) - 1), 4),
+            "tm_bias": round(float(np.exp(log_t.median()) - 1), 4),
             "mercato_closer": round(float((miss_m < miss_t).mean()), 3),
             "within_half_mercato": round(float((miss_m <= np.log(1.5)).mean()), 3),
             "within_half_tm": round(float((miss_t <= np.log(1.5)).mean()), 3),

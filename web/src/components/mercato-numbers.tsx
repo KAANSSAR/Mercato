@@ -91,7 +91,7 @@ export async function MercatoNumbers() {
               sub="Beat players of the same age and position the next year" />
             {withFees.length ? (
               <Stat label="Closer to the fee than TM" value={pct(mean(withFees.map((t) => t.fees!.mercatoCloser)))}
-                sub={`Of ${withFees.reduce((a, t) => a + t.fees!.sales, 0).toLocaleString("en-GB")} sales in the following year`} />
+                sub={`Of ${withFees.reduce((a, t) => a + t.fees!.sales, 0).toLocaleString("en-GB")} regulars sold in the following year`} />
             ) : <Stat label="Players followed" value={mean(track.map((t) => t.followed)).toFixed(0)} sub="A year" />}
           </div>
 
@@ -112,7 +112,7 @@ export async function MercatoNumbers() {
             </Panel>
             {withFees.length > 0 && (
               <Panel label="Each season" title="How far from the fee actually paid"
-                foot="Median miss on every sale of €1m or more in the year after, Mercato's value against Transfermarkt's on the same day. Lower is better. Transfermarkt sees transfer rumours; Mercato only sees football.">
+                foot="Median miss on regulars sold for €1m or more in the year after, Mercato's value against Transfermarkt's on the same day. Lower is better. Fees include what Mercato leaves out on purpose (contract length, the buyer's budget, rumours), and Transfermarkt's values feed into negotiations.">
                 <div className="mb-3"><Legend items={[{ name: "Mercato", colour: MERCATO }, { name: "Transfermarkt", colour: TM }]} /></div>
                 <LineChart categories={withFees.map((t) => String(t.year))} format="pct"
                   series={[{ name: "Mercato", values: withFees.map((t) => t.fees!.mercatoMiss), colour: MERCATO },
