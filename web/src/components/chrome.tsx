@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getStatus } from "@/lib/data";
 import { shortDate } from "@/lib/format";
-import { LogoMark } from "./logo";
+import { HoverMark } from "./hover-mark";
 import { SectionLink } from "./section-link";
 import { SearchBox } from "./search-box";
 
@@ -9,8 +9,8 @@ export function Header() {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center gap-6 px-5 py-3">
-        <Link href="/" className="display flex items-center gap-2 text-2xl tracking-wide">
-          <LogoMark size={26} />
+        <Link href="/" className="logo-link display flex items-center gap-2 text-2xl tracking-wide">
+          <HoverMark size={26} />
           Mercato
         </Link>
         <nav className="hidden gap-5 text-sm text-muted sm:flex">
