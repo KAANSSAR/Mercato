@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Projection, RangeBar, Radar, ValueHistory, ValueSplit } from "@/components/charts";
+import { AsOf } from "@/components/as-of";
 import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { Gap } from "@/components/lists";
 import { Crest, Flag, PlayerPhoto } from "@/components/media";
@@ -65,7 +66,7 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
                 {p.club && p.clubId && (
                   <Link href={`/clubs/${p.clubId}`} className="flex items-center gap-2 hover:text-text">
                     <Crest src={p.clubLogo} name={p.club} size={20} />
-                    {p.club}
+                    {p.inTop5 ? p.club : <span>Left {p.club}</span>}
                   </Link>
                 )}
                 {p.nation && p.nationId && (
@@ -97,6 +98,12 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
             )}
           </div>
         </section>
+
+        <AsOf className="mt-4 px-1" items={[
+          { label: p.inTop5 ? "Club" : "Left the top five", date: p.clubAsOf },
+          { label: "Value and rating", date: p.valuedAt },
+          { label: "Transfermarkt", date: p.tmAsOf },
+        ]} />
 
         {/* facts */}
         <section className="card mt-6 grid grid-cols-2 gap-px overflow-hidden p-0 sm:grid-cols-3 lg:grid-cols-6">

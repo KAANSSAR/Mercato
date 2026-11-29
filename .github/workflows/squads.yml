@@ -1,0 +1,21 @@
+name: squads
+
+# Daily: current squads from API-Football for the stalest top five clubs, so summer moves
+# reach the site (the Transfermarkt dataset stopped updating on 6 July 2026). Up to 90
+# requests a run; every club comes round about once a week.
+on:
+  schedule:
+    - cron: "17 2 * * *"  # 02:17 UTC daily, after the quota resets at midnight UTC
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync
+      - run: uv run python -m mercato.jobs.squads
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ColourLayer, KitStripe } from "@/components/colour-layer";
+import { AsOf } from "@/components/as-of";
 import { PlayerTable } from "@/components/lists";
 import { currentNationIds, getNation, getNationPlayers } from "@/lib/data";
-import { eur, gap, LINE_OF, LINES, shortDate } from "@/lib/format";
+import { eur, gap, LINE_OF, LINES } from "@/lib/format";
 
 // A country as a team: every player of that nationality in the top five leagues, valued.
 // National team fixtures aren't in the data yet, so this is the pool a coach picks from.
@@ -80,8 +81,12 @@ async function NationView({ params }: { params: Promise<{ id: string }> }) {
         <p className="mt-4 text-sm text-muted">
           Every {nation.name} player in Europe&apos;s top five leagues, by Mercato value. National
           team fixtures and results aren&apos;t in Mercato yet.
-          {nation.fifaRelease && <> FIFA ranking as of {shortDate(nation.fifaRelease)}.</>}
         </p>
+        <AsOf className="mt-3 px-1" items={[
+          { label: "Clubs", date: oldest(players.map((p) => p.clubAsOf)) },
+          { label: "Values", date: nation.valuedAt },
+          { label: "FIFA ranking", date: nation.fifaRelease },
+        ]} />
 
         {byLine.filter((l) => l.players.length).map((l) => (
           <section key={l.key} className="card mt-6 p-6">
@@ -101,4 +106,10 @@ async function NationView({ params }: { params: Promise<{ id: string }> }) {
       </div>
     </div>
   );
+}
+
+// the least recently confirmed club among the players listed
+function oldest(dates: (string | null)[]): string | null {
+  const d = dates.filter((x): x is string => !!x).sort();
+  return d[0] ?? null;
 }

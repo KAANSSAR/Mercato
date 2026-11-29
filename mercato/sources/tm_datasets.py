@@ -127,6 +127,13 @@ def coverage_report(data_dir: Path = DATA_DIR) -> dict:
     }
 
 
+def dataset_date(games: pd.DataFrame | None, vals: pd.DataFrame):
+    """How current the dataset is: its last game, else its last market value."""
+    if games is not None and "date" in games.columns and len(games):
+        return pd.to_datetime(games["date"]).max().date()
+    return pd.to_datetime(vals["date"]).max().date()
+
+
 def load(data_dir: Path = DATA_DIR) -> dict:
     from mercato.db import connect, job_run, upsert
 
@@ -194,9 +201,22 @@ def load(data_dir: Path = DATA_DIR) -> dict:
             }
             for r in rel.itertuples(index=False)
         ]
+        # club and top five status only where the dataset is newer than what we have: an
+        # API-Football squad pull since the dataset's date knows better
+        as_of = dataset_date(games, vals)
+        for r in p_rows:
+            r["club_as_of"], r["club_source"] = as_of, "transfermarkt"
+        club_cols = {"club_id", "current_top5", "club_as_of", "club_source"}
         stats["rows_written"] += upsert(conn, "players", p_rows, ["mercato_id"],
-                                        update=[c for c in p_rows[0] if c != "mercato_id"]
+                                        update=[c for c in p_rows[0]
+                                                if c != "mercato_id" and c not in club_cols]
                                         if p_rows else None)
+        with conn.cursor() as cur:
+            cur.executemany(
+                """update players set club_id = %(club_id)s, current_top5 = %(current_top5)s,
+                          club_as_of = %(club_as_of)s, club_source = 'transfermarkt'
+                   where mercato_id = %(mercato_id)s
+                     and (club_as_of is null or club_as_of <= %(club_as_of)s)""", p_rows)
         m_rows = [{"mercato_id": pid_map[p], "tm_player_id": p, "match_method": "source"}
                   for p in new]
         upsert(conn, "id_map", m_rows, ["mercato_id"])

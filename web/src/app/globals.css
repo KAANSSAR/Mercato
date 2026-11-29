@@ -14,6 +14,7 @@
   --accent-ink: #0f1412;
   --up: #7bd88f;   /* Mercato above Transfermarkt */
   --down: #f0875f; /* Mercato below Transfermarkt */
+  --warn: #e9b949; /* data behind */
 }
 
 @theme inline {
@@ -28,6 +29,7 @@
   --color-accent-ink: var(--accent-ink);
   --color-up: var(--up);
   --color-down: var(--down);
+  --color-warn: var(--warn);
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Oswald", "Arial Narrow", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;

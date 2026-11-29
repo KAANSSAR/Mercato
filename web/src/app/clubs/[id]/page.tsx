@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PlayerTable } from "@/components/lists";
 import { ColourLayer, KitStripe } from "@/components/colour-layer";
+import { AsOf } from "@/components/as-of";
 import { Crest } from "@/components/media";
 import { currentClubIds, getClub, getSquad } from "@/lib/data";
 import { eur, gap, LEAGUE, LINE_OF, LINES } from "@/lib/format";
@@ -69,6 +70,12 @@ async function ClubView({ params }: { params: Promise<{ id: string }> }) {
             </div>
           </div>
         </section>
+
+        <AsOf className="mt-4 px-1" items={[
+          { label: "Squad", date: club.squadAsOf },
+          { label: "Values", date: club.valuedAt },
+          { label: "GFR rating", date: club.gfrAsOf },
+        ]} />
 
         {byLine.filter((l) => l.players.length).map((l) => (
           <section key={l.key} className="card mt-6 p-6">

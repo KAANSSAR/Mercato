@@ -44,11 +44,12 @@ export type PlayerCard = {
   tm: number | null;
   rating: number | null;
   lowConfidence: boolean;
+  clubAsOf: string | null;
 };
 
 // the latest model run's valuation and the latest Transfermarkt value, per player
 const CARD = (db: postgres.Sql) => db`
-  select p.mercato_id, p.name, p.photo_url, p.position_group,
+  select p.mercato_id, p.name, p.photo_url, p.position_group, p.club_as_of,
          date_part('year', age(p.birth_date))::int as age,
          c.id as club_id, c.name as club, c.logo_url as club_logo,
          n.id as nation_id, n.name as nation, n.flag_code,
@@ -70,6 +71,7 @@ function card(r: Record<string, unknown>): PlayerCard {
     clubLogo: (r.club_logo as string) ?? null, nationId: num(r.nation_id), nation: (r.nation as string) ?? null,
     flag: (r.flag_code as string) ?? null, p50: num(r.p50_eur), tm: num(r.tm_value),
     rating: num(r.rating), lowConfidence: Boolean(r.low_confidence),
+    clubAsOf: iso(r.club_as_of),
   };
 }
 
@@ -88,6 +90,9 @@ export type Player = PlayerCard & {
   components: Record<string, number | number[] | null>;
   tmAsOf: string | null;
   modelVersion: string | null;
+  valuedAt: string | null;
+  clubSource: string | null;
+  inTop5: boolean;
 };
 
 export async function getPlayer(id: number): Promise<Player | null> {
@@ -95,6 +100,7 @@ export async function getPlayer(id: number): Promise<Player | null> {
   cacheLife("hours");
   const r = await rows((db) => db`
     select p.mercato_id, p.name, p.photo_url, p.position_group, p.sub_position, p.foot,
+           p.club_as_of, p.club_source, p.current_top5, m.run_at,
            p.height_cm, p.contract_until, date_part('year', age(p.birth_date))::int as age,
            c.id as club_id, c.name as club, c.logo_url as club_logo, c.tm_competition,
            c.colour_primary as c1, c.colour_secondary as c2,
@@ -122,6 +128,7 @@ export async function getPlayer(id: number): Promise<Player | null> {
     drivers: (x.shap as Record<string, number>) ?? {},
     components: (x.components as Record<string, number | number[] | null>) ?? {},
     tmAsOf: iso(x.tm_as_of), modelVersion: x.version ?? null,
+    valuedAt: iso(x.run_at), clubSource: x.club_source ?? null, inTop5: Boolean(x.current_top5),
   };
 }
 
@@ -141,6 +148,9 @@ export type Club = {
   league: string | null;
   gfrRating: number | null;
   gfrRank: number | null;
+  gfrAsOf: string | null;
+  squadAsOf: string | null;
+  valuedAt: string | null;
 };
 
 export async function getClub(id: number): Promise<Club | null> {
@@ -148,7 +158,10 @@ export async function getClub(id: number): Promise<Club | null> {
   cacheLife("hours");
   const r = await rows((db) => db`
     select c.id, c.name, c.logo_url, c.colour_primary, c.colour_secondary, c.tm_competition,
-           g.rating as gfr_rating, g.rank as gfr_rank
+           g.rating as gfr_rating, g.rank as gfr_rank, g.snapshot as gfr_as_of,
+           coalesce(c.squad_as_of, (select min(p.club_as_of) from players p
+                                    where p.club_id = c.id and p.current_top5)) as squad_as_of,
+           (select run_at from model_runs order by id desc limit 1) as valued_at
     from clubs c left join gfr_club_latest g on g.tm_club_id = c.tm_club_id
     where c.id = ${id}`);
   if (!r.length) return null;
@@ -156,7 +169,8 @@ export async function getClub(id: number): Promise<Club | null> {
   return { id: Number(x.id), name: x.name, logo: x.logo_url ?? null,
            colours: [x.colour_primary ?? null, x.colour_secondary ?? null],
            league: x.tm_competition ?? null, gfrRating: num(x.gfr_rating),
-           gfrRank: num(x.gfr_rank) };
+           gfrRank: num(x.gfr_rank), gfrAsOf: iso(x.gfr_as_of), squadAsOf: iso(x.squad_as_of),
+           valuedAt: iso(x.valued_at) };
 }
 
 export async function getSquad(clubId: number): Promise<PlayerCard[]> {
@@ -256,6 +270,7 @@ export type Nation = {
   fifaPoints: number | null;
   fifaRelease: string | null;
   confederation: string | null;
+  valuedAt: string | null;
 };
 
 export async function getNation(id: number): Promise<Nation | null> {
@@ -265,7 +280,8 @@ export async function getNation(id: number): Promise<Nation | null> {
   // those nations just show no FIFA rank
   const r = await rows((db) => db`
     select n.id, n.name, n.flag_code, n.colour_primary, n.colour_secondary,
-           f.rank, f.points, f.release, f.confederation
+           f.rank, f.points, f.release, f.confederation,
+           (select run_at from model_runs order by id desc limit 1) as valued_at
     from nations n
     left join fifa_ranking_latest f
       on extensions.unaccent(lower(f.team)) = extensions.unaccent(lower(n.name))
@@ -275,7 +291,7 @@ export async function getNation(id: number): Promise<Nation | null> {
   return { id: Number(x.id), name: x.name, flag: x.flag_code ?? null,
            colours: [x.colour_primary ?? null, x.colour_secondary ?? null],
            fifaRank: num(x.rank), fifaPoints: num(x.points), fifaRelease: iso(x.release),
-           confederation: x.confederation ?? null };
+           confederation: x.confederation ?? null, valuedAt: iso(x.valued_at) };
 }
 
 export async function getNationPlayers(nationId: number): Promise<PlayerCard[]> {
