@@ -47,7 +47,7 @@ async function Results({ searchParams }: { searchParams: Promise<Record<string, 
 
 function TeamCard({ t, kind, href }: { t: TeamHit; kind: string; href: string }) {
   return (
-    <Link href={href} className="card flex items-center gap-3 p-3 transition hover:border-dim">
+    <Link href={href} className="card link-card flex items-center gap-3 p-3">
       {t.flag
         ? <span className={`fi fi-${t.flag} fis flag-round`} style={{ width: 36, height: 36 }} aria-hidden />
         : <Crest src={t.logo} name={t.name} size={36} />}

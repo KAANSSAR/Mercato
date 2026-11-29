@@ -45,7 +45,7 @@ export function PlayerTable({ players, showClub = true, rank = false }:
       <th className={`py-2 pr-2 font-medium ${right ? "text-right" : ""}`}
         aria-sort={on ? (sort!.desc ? "descending" : "ascending") : "none"}>
         <button type="button" onClick={() => setSort(on ? { key, desc: !sort!.desc } : { key, desc: key !== "age" })}
-          className={`label inline-flex items-center gap-1 hover:text-text ${on ? "text-text" : ""}`}>
+          className={`press label inline-flex items-center gap-1 hover:text-text ${on ? "text-text" : ""}`}>
           {label}
           <span aria-hidden className={`text-[9px] ${on ? "opacity-100" : "opacity-30"}`}>
             {on && !sort!.desc ? "▲" : "▼"}
@@ -71,13 +71,13 @@ export function PlayerTable({ players, showClub = true, rank = false }:
         </thead>
         <tbody>
           {rows.map(({ p, i }) => (
-            <tr key={p.id} className="border-t border-line hover:bg-panel-2/60">
+            <tr key={p.id} className="border-t border-line transition-colors hover:bg-panel-2/60">
               {rank && <td className="num py-2.5 pr-2 text-dim">{i + 1}</td>}
               <td className="py-2.5 pr-2">
-                <Link href={`/players/${p.id}`} className="flex items-center gap-3">
+                <Link href={`/players/${p.id}`} className="group flex items-center gap-3">
                   <PlayerPhoto src={p.photo} name={p.name} size={36} />
                   <span className="min-w-0">
-                    <span className="block truncate font-medium text-text">{p.name}</span>
+                    <span className="text-link block truncate font-medium text-text">{p.name}</span>
                     <span className="flex items-center gap-1.5 text-xs text-muted">
                       <Flag code={p.flag} name={p.nation} />
                       {showClub && p.club ? (
@@ -110,7 +110,7 @@ export function PlayerTable({ players, showClub = true, rank = false }:
 /** A compact tile for grids on the home page. */
 export function PlayerTile({ p }: { p: PlayerCard }) {
   return (
-    <Link href={`/players/${p.id}`} className="card flex items-center gap-3 p-3 transition hover:border-dim">
+    <Link href={`/players/${p.id}`} className="card link-card flex items-center gap-3 p-3">
       <PlayerPhoto src={p.photo} name={p.name} size={44} />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{p.name}</span>

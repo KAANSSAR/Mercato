@@ -41,7 +41,7 @@ function ExampleList({ title, players }: { title: string; players: Example[] }) 
       <ul className="space-y-1">
         {players.map((p) => (
           <li key={p.id}>
-            <Link href={`/players/${p.id}`} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-panel-2">
+            <Link href={`/players/${p.id}`} className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-panel-2 hover:text-text active:scale-[0.99]">
               {p.photo
                 ? <img src={p.photo} alt="" width={28} height={28} className="h-7 w-7 rounded-full bg-panel-2 object-cover" />
                 : <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-panel-2 font-mono text-[9px] text-muted">{initials(p.name)}</span>}

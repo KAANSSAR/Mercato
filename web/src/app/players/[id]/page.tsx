@@ -66,13 +66,13 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
               <h1 className="display mt-1 text-5xl sm:text-6xl">{p.name}</h1>
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
                 {p.club && p.clubId && (
-                  <Link href={`/clubs/${p.clubId}`} className="flex items-center gap-2 hover:text-text">
+                  <Link href={`/clubs/${p.clubId}`} className="text-link flex items-center gap-2">
                     <Crest src={p.clubLogo} name={p.club} size={20} />
                     {p.inTop5 ? p.club : <span>Left {p.club}</span>}
                   </Link>
                 )}
                 {p.nation && p.nationId && (
-                  <Link href={`/nations/${p.nationId}`} className="flex items-center gap-2 hover:text-text">
+                  <Link href={`/nations/${p.nationId}`} className="text-link flex items-center gap-2">
                     <Flag code={p.flag} name={p.nation} />
                     {p.nation}
                   </Link>

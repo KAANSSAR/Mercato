@@ -10,7 +10,7 @@ export async function Ticker() {
   const items = players.map((p) => {
     const g = p.p50 && p.tm ? p.p50 / p.tm - 1 : null;
     return (
-      <Link key={p.id} href={`/players/${p.id}`} className="flex items-center gap-2 px-5 hover:text-text">
+      <Link key={p.id} href={`/players/${p.id}`} className="press flex items-center gap-2 px-5 hover:text-accent">
         <span className="whitespace-nowrap text-sm text-text">{p.name}</span>
         <span className="num text-sm">{eur(p.p50)}</span>
         {g != null && (

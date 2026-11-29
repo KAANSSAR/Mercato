@@ -53,7 +53,7 @@ async function Rankings({ searchParams }: { searchParams: SP }) {
       <nav className="mt-6 flex flex-wrap gap-1 border-b border-line">
         {BOARDS.map((b) => (
           <Link key={b.key} href={b.key === "players" ? "/rankings" : `/rankings?board=${b.key}`}
-            className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium ${b.key === board ? "border-accent text-text" : "border-transparent text-muted hover:text-text"}`}>
+            className={`tab -mb-px border-b-2 px-4 py-2.5 text-sm font-medium ${b.key === board ? "border-accent text-text" : "border-transparent text-muted hover:text-text"}`}>
             {b.label}
           </Link>
         ))}
@@ -137,7 +137,7 @@ async function Clubs({ sp }: { sp: Awaited<SP> }) {
           </tr></thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={`${c.country}-${c.name}`} className="border-t border-line hover:bg-panel-2/60">
+              <tr key={`${c.country}-${c.name}`} className="border-t border-line transition-colors hover:bg-panel-2/60">
                 <td className="num py-2.5 pr-2 text-dim">{c.rank}</td>
                 <td className="py-2.5 pr-2">
                   {c.clubId ? (
@@ -175,7 +175,7 @@ async function Leagues() {
             {rows.map((l, i) => {
               const ours = ["GB1", "ES1", "IT1", "L1", "FR1"].includes(l.ours ?? "");
               return (
-                <tr key={`${l.country}-${l.name}`} className="border-t border-line hover:bg-panel-2/60">
+                <tr key={`${l.country}-${l.name}`} className="border-t border-line transition-colors hover:bg-panel-2/60">
                   <td className="num py-2.5 pr-2 text-dim">{i + 1}</td>
                   <td className={`py-2.5 pr-2 font-medium ${ours ? "text-accent" : ""}`}>{l.name}</td>
                   <td className="py-2.5 pr-2 text-muted">{titleCase(l.country)}</td>
@@ -206,7 +206,7 @@ async function Countries() {
           </tr></thead>
           <tbody>
             {rows.map((f) => (
-              <tr key={f.team} className="border-t border-line hover:bg-panel-2/60">
+              <tr key={f.team} className="border-t border-line transition-colors hover:bg-panel-2/60">
                 <td className="num py-2.5 pr-2 text-dim">{f.rank}</td>
                 <td className="py-2.5 pr-2">
                   <span className="flex items-center gap-3">

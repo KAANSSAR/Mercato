@@ -222,7 +222,7 @@ export function Legend({ items, hidden, onToggle }:
         );
         return onToggle
           ? <button key={i.name} type="button" onClick={() => onToggle(i.name)}
-              className="flex items-center gap-1.5 hover:text-text" aria-pressed={!off}>{inner}</button>
+              className="press flex items-center gap-1.5 rounded px-1 hover:bg-panel-2 hover:text-text" aria-pressed={!off}>{inner}</button>
           : <span key={i.name} className="flex items-center gap-1.5">{inner}</span>;
       })}
     </div>

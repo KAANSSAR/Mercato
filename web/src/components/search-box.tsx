@@ -156,7 +156,7 @@ export function SearchBox({ placeholder = "Search players, clubs, countries", bi
           </ul>
           <a href={`/search?q=${encodeURIComponent(q.trim())}`}
             onClick={(e) => { e.preventDefault(); go(`/search?q=${encodeURIComponent(q.trim())}`); }}
-            className="block border-t border-line px-4 py-2.5 text-xs text-muted hover:text-text">
+            className="block border-t border-line px-4 py-2.5 text-xs text-muted transition-colors hover:bg-panel-2 hover:text-accent">
             All results for “{q.trim()}”
           </a>
         </div>
