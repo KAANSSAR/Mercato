@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+/* Mercato design system (pitch deck): near-black green base, warm off-white type, lime
+   accent. Oswald for headlines, Inter for text, JetBrains Mono for labels and numbers. */
+:root {
+  --bg: #0f1412;
+  --panel: #161d19;
+  --panel-2: #1c2520;
+  --line: #27312b;
+  --text: #f3efe8;
+  --muted: #a9afaa;
+  --dim: #79807b;
+  --accent: #c8ec50;
+  --accent-ink: #0f1412;
+  --up: #7bd88f;   /* Mercato above Transfermarkt */
+  --down: #f0875f; /* Mercato below Transfermarkt */
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-dim: var(--dim);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Oswald", "Arial Narrow", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background: var(--bg);
+}
+
+/* in the components layer, so a utility class (normal-case, text-sm...) can override */
+@layer components {
+  .display {
+    font-family: var(--font-display);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.005em;
+    line-height: 0.95;
+  }
+
+  .label {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--dim);
+  }
+
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .card {
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    backdrop-filter: blur(6px);
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 999px;
+    padding: 0.15rem 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    white-space: nowrap;
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* flag-icons draw flags as backgrounds; round them like FotMob */
+.flag-round {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 999px;
+  background-size: cover;
+  flex: none;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}

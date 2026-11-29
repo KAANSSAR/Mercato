@@ -1,0 +1,229 @@
+import "server-only";
+import { cacheLife } from "next/cache";
+import type postgres from "postgres";
+import { rows } from "./db";
+
+// Every read is cached for an hour: the database only changes after a match or the nightly
+// model run, and visitors never wait on it. Numbers come back from Postgres as strings and
+// dates as Date objects, so each query maps rows to plain, serialisable values.
+
+const num = (x: unknown): number | null => (x == null ? null : Number(x));
+const iso = (x: unknown): string | null =>
+  x == null ? null : x instanceof Date ? x.toISOString().slice(0, 10) : String(x);
+
+export type Status = {
+  live: boolean;
+  reason: string | null;
+  lastUpdate: string | null;
+};
+
+export async function getStatus(): Promise<Status> {
+  "use cache";
+  cacheLife("minutes");
+  const r = await rows((db) => db`
+    select live_enabled, reason, last_live_update from service_status limit 1`);
+  // fail closed: no row (or no database) means live is off
+  if (!r.length) return { live: false, reason: null, lastUpdate: null };
+  return { live: Boolean(r[0].live_enabled), reason: r[0].reason ?? null,
+           lastUpdate: iso(r[0].last_live_update) };
+}
+
+export type PlayerCard = {
+  id: number;
+  name: string;
+  photo: string | null;
+  group: string | null;
+  age: number | null;
+  clubId: number | null;
+  club: string | null;
+  clubLogo: string | null;
+  nation: string | null;
+  flag: string | null;
+  p50: number | null;
+  tm: number | null;
+  rating: number | null;
+  lowConfidence: boolean;
+};
+
+// the latest model run's valuation and the latest Transfermarkt value, per player
+const CARD = (db: postgres.Sql) => db`
+  select p.mercato_id, p.name, p.photo_url, p.position_group,
+         date_part('year', age(p.birth_date))::int as age,
+         c.id as club_id, c.name as club, c.logo_url as club_logo,
+         n.name as nation, n.flag_code,
+         v.p50_eur, v.rating, coalesce(v.low_confidence, true) as low_confidence,
+         t.value_eur as tm_value
+  from players p
+  left join clubs c on c.id = p.club_id
+  left join nations n on n.id = p.nation_id
+  left join valuations v on v.mercato_id = p.mercato_id
+       and v.model_run_id = (select max(id) from model_runs)
+  left join lateral (select value_eur from tm_values tv where tv.mercato_id = p.mercato_id
+                     order by as_of desc limit 1) t on true`;
+
+function card(r: Record<string, unknown>): PlayerCard {
+  return {
+    id: Number(r.mercato_id), name: String(r.name), photo: (r.photo_url as string) ?? null,
+    group: (r.position_group as string) ?? null, age: num(r.age),
+    clubId: num(r.club_id), club: (r.club as string) ?? null,
+    clubLogo: (r.club_logo as string) ?? null, nation: (r.nation as string) ?? null,
+    flag: (r.flag_code as string) ?? null, p50: num(r.p50_eur), tm: num(r.tm_value),
+    rating: num(r.rating), lowConfidence: Boolean(r.low_confidence),
+  };
+}
+
+export type Player = PlayerCard & {
+  subPosition: string | null;
+  foot: string | null;
+  height: number | null;
+  contractUntil: string | null;
+  clubColours: [string | null, string | null];
+  nationColours: [string | null, string | null];
+  league: string | null;
+  p10: number | null;
+  p90: number | null;
+  capped: boolean;
+  drivers: Record<string, number>;
+  components: Record<string, number | number[] | null>;
+  tmAsOf: string | null;
+  modelVersion: string | null;
+};
+
+export async function getPlayer(id: number): Promise<Player | null> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select p.mercato_id, p.name, p.photo_url, p.position_group, p.sub_position, p.foot,
+           p.height_cm, p.contract_until, date_part('year', age(p.birth_date))::int as age,
+           c.id as club_id, c.name as club, c.logo_url as club_logo, c.tm_competition,
+           c.colour_primary as c1, c.colour_secondary as c2,
+           n.name as nation, n.flag_code, n.colour_primary as n1, n.colour_secondary as n2,
+           v.p10_eur, v.p50_eur, v.p90_eur, v.shap, v.rating, v.components,
+           coalesce(v.low_confidence, true) as low_confidence, coalesce(v.capped, false) as capped,
+           m.version, t.value_eur as tm_value, t.as_of as tm_as_of
+    from players p
+    left join clubs c on c.id = p.club_id
+    left join nations n on n.id = p.nation_id
+    left join model_runs m on m.id = (select max(id) from model_runs)
+    left join valuations v on v.mercato_id = p.mercato_id and v.model_run_id = m.id
+    left join lateral (select value_eur, as_of from tm_values tv where tv.mercato_id = p.mercato_id
+                       order by as_of desc limit 1) t on true
+    where p.mercato_id = ${id}`);
+  if (!r.length) return null;
+  const x = r[0];
+  return {
+    ...card(x),
+    subPosition: x.sub_position ?? null, foot: x.foot ?? null, height: num(x.height_cm),
+    contractUntil: iso(x.contract_until),
+    clubColours: [x.c1 ?? null, x.c2 ?? null], nationColours: [x.n1 ?? null, x.n2 ?? null],
+    league: x.tm_competition ?? null,
+    p10: num(x.p10_eur), p90: num(x.p90_eur), capped: Boolean(x.capped),
+    drivers: (x.shap as Record<string, number>) ?? {},
+    components: (x.components as Record<string, number | number[] | null>) ?? {},
+    tmAsOf: iso(x.tm_as_of), modelVersion: x.version ?? null,
+  };
+}
+
+export async function getTmHistory(id: number): Promise<{ date: string; value: number }[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select as_of, value_eur from tm_values where mercato_id = ${id} order by as_of`);
+  return r.map((x) => ({ date: iso(x.as_of)!, value: Number(x.value_eur) }));
+}
+
+export type Club = {
+  id: number;
+  name: string;
+  logo: string | null;
+  colours: [string | null, string | null];
+  league: string | null;
+  gfrRating: number | null;
+  gfrRank: number | null;
+};
+
+export async function getClub(id: number): Promise<Club | null> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select c.id, c.name, c.logo_url, c.colour_primary, c.colour_secondary, c.tm_competition,
+           g.rating as gfr_rating, g.rank as gfr_rank
+    from clubs c left join gfr_club_latest g on g.tm_club_id = c.tm_club_id
+    where c.id = ${id}`);
+  if (!r.length) return null;
+  const x = r[0];
+  return { id: Number(x.id), name: x.name, logo: x.logo_url ?? null,
+           colours: [x.colour_primary ?? null, x.colour_secondary ?? null],
+           league: x.tm_competition ?? null, gfrRating: num(x.gfr_rating),
+           gfrRank: num(x.gfr_rank) };
+}
+
+export async function getSquad(clubId: number): Promise<PlayerCard[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select * from (${CARD(db)}) s where s.club_id = ${clubId}
+      and s.mercato_id in (select mercato_id from players where current_top5)
+    order by s.p50_eur desc nulls last`);
+  return r.map(card);
+}
+
+export type RankingKind = "top" | "under" | "over";
+
+export async function getRanking(kind: RankingKind, groups: string[], limit = 50):
+    Promise<PlayerCard[]> {
+  "use cache";
+  cacheLife("hours");
+  // under and over: regulars only (no low-confidence values), Transfermarkt €5m and up,
+  // so a €1m bench player at 3x doesn't top the list
+  const r = await rows((db) => db`
+    select * from (${CARD(db)}) s
+    where s.position_group = any(${groups}::text[]) and s.p50_eur is not null
+      and s.mercato_id in (select mercato_id from players where current_top5)
+      and (${kind}::text = 'top' or (not s.low_confidence and s.tm_value >= 5000000))
+    order by case when ${kind}::text = 'top' then s.p50_eur
+                  when ${kind}::text = 'under' then s.p50_eur / nullif(s.tm_value, 0)
+                  else -(s.p50_eur / nullif(s.tm_value, 0)) end desc nulls last
+    limit ${limit}`);
+  return r.map(card);
+}
+
+export async function searchPlayers(q: string): Promise<PlayerCard[]> {
+  "use cache";
+  cacheLife("hours");
+  const term = q.trim();
+  if (term.length < 2) return [];
+  const r = await rows((db) => db`
+    select * from (${CARD(db)}) s
+    where extensions.unaccent(lower(s.name)) like '%' || extensions.unaccent(lower(${term}::text)) || '%'
+    order by s.p50_eur desc nulls last limit 40`);
+  return r.map(card);
+}
+
+export async function searchClubs(q: string): Promise<{ id: number; name: string; logo: string | null }[]> {
+  "use cache";
+  cacheLife("hours");
+  const term = q.trim();
+  if (term.length < 2) return [];
+  const r = await rows((db) => db`
+    select id, name, logo_url from clubs
+    where current_top5 and extensions.unaccent(lower(name)) like '%' || extensions.unaccent(lower(${term}::text)) || '%'
+    order by name limit 10`);
+  return r.map((x) => ({ id: Number(x.id), name: x.name, logo: x.logo_url ?? null }));
+}
+
+export async function topPlayerIds(limit: number): Promise<number[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select mercato_id from valuations where model_run_id = (select max(id) from model_runs)
+    order by p50_eur desc limit ${limit}`);
+  return r.map((x) => Number(x.mercato_id));
+}
+
+export async function currentClubIds(): Promise<number[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`select id from clubs where current_top5 order by id`);
+  return r.map((x) => Number(x.id));
+}

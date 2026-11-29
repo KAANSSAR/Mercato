@@ -1,0 +1,92 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { PlayerTable } from "@/components/lists";
+import { Crest } from "@/components/media";
+import { tint } from "@/lib/colour";
+import { currentClubIds, getClub, getSquad } from "@/lib/data";
+import { eur, gap, LEAGUE, LINE_OF, LINES } from "@/lib/format";
+
+export async function generateStaticParams() {
+  const ids = await currentClubIds();
+  return (ids.length ? ids : [0]).map((id) => ({ id: String(id) }));
+}
+
+export async function generateMetadata(props: PageProps<"/clubs/[id]">): Promise<Metadata> {
+  const { id } = await props.params;
+  const c = await getClub(Number(id));
+  return c ? { title: `${c.name}: squad values` } : { title: "Club not found" };
+}
+
+export default function ClubPage(props: PageProps<"/clubs/[id]">) {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-6xl px-5 py-16 text-muted">Loading club…</div>}>
+      <ClubView params={props.params} />
+    </Suspense>
+  );
+}
+
+async function ClubView({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const cid = Number(id);
+  if (!Number.isInteger(cid)) notFound();
+  const [club, squad] = await Promise.all([getClub(cid), getSquad(cid)]);
+  if (!club) notFound();
+
+  const hue = tint(...club.colours);
+  const total = squad.reduce((s, p) => s + (p.p50 ?? 0), 0);
+  const totalTm = squad.reduce((s, p) => s + (p.tm ?? 0), 0);
+  const byLine = LINES.map((l) => ({
+    ...l,
+    players: squad.filter((p) => p.group && LINE_OF[p.group] === l.key),
+  }));
+
+  return (
+    <div className="relative isolate">
+      {/* full club hue */}
+      <div aria-hidden className="absolute inset-0 -z-10"
+        style={{ background: hue ? `linear-gradient(to bottom, ${hue}, ${hue} 70%, transparent)` : undefined }} />
+      <div className="mx-auto max-w-6xl px-5 pb-10 pt-10">
+        <section className="card flex flex-col gap-6 p-6 sm:flex-row sm:items-center">
+          <Crest src={club.logo} name={club.name} size={88} />
+          <div className="min-w-0 flex-1">
+            <p className="label">{club.league ? LEAGUE[club.league] ?? club.league : "Club"}</p>
+            <h1 className="display mt-1 text-5xl sm:text-6xl">{club.name}</h1>
+          </div>
+          <div className="grid grid-cols-3 gap-6 text-right sm:text-left">
+            <div>
+              <p className="label">Squad value</p>
+              <p className="num mt-1 text-2xl font-semibold">{eur(total)}</p>
+            </div>
+            <div>
+              <p className="label">Transfermarkt</p>
+              <p className="num mt-1 text-2xl text-muted">{eur(totalTm)}</p>
+              <p className="num text-xs text-muted">{gap(total, totalTm)}</p>
+            </div>
+            <div>
+              <p className="label">GFR rating</p>
+              <p className="num mt-1 text-2xl">{club.gfrRating?.toFixed(1) ?? "–"}</p>
+              {club.gfrRank && <p className="num text-xs text-muted">#{club.gfrRank} in the world</p>}
+            </div>
+          </div>
+        </section>
+
+        {byLine.filter((l) => l.players.length).map((l) => (
+          <section key={l.key} className="card mt-6 p-6">
+            <div className="flex items-baseline justify-between">
+              <h2 className="display text-2xl">{l.label}</h2>
+              <span className="num text-sm text-muted">
+                {eur(l.players.reduce((s, p) => s + (p.p50 ?? 0), 0))}
+              </span>
+            </div>
+            <div className="mt-3">
+              <PlayerTable players={l.players} showClub={false} />
+            </div>
+          </section>
+        ))}
+        {!squad.length && <p className="mt-8 text-muted">No squad data yet.</p>}
+        <p className="mt-6 text-xs text-dim">* Low confidence: too few recent minutes to value reliably.</p>
+      </div>
+    </div>
+  );
+}

@@ -1,6 +1,36 @@
 # web
 
-Next.js frontend, scaffolded in the week of 21 Dec. Deployed to Vercel at mercato.kanishka-sarkar.com.
+The Mercato site: Next.js 16 (App Router, Cache Components) on Vercel, at
+mercato.kanishka-sarkar.com. It reads Supabase Postgres on the server only; visitors never
+get a database key, and pages are cached for an hour (the status banner for a minute).
+
+## Run it
+
+```
+cd web
+npm install
+echo 'DATABASE_URL=<Supabase transaction pooler URI, port 6543>' > .env.local
+npm run dev        # http://localhost:3000
+npm run build      # what Vercel runs; builds with no database too (empty pages)
+```
+
+## Pages
+
+| Route | What |
+|---|---|
+| `/` | Most valuable, undervalued by the market, how it works |
+| `/players/[id]` | Value and range against Transfermarkt, rating radar, six-season projection, value over time; club colour over country colour |
+| `/clubs/[id]` | Squad by line with values, squad value against Transfermarkt, GFR rating; club colour |
+| `/rankings` | Most valuable, undervalued, overvalued, by line |
+| `/search?q=` | Players and clubs, accents ignored (migration 013) |
+
+## Design
+
+From the pitch deck: near-black green base, warm off-white text, lime accent; Oswald,
+Inter and JetBrains Mono, self-hosted. The colour layer (`src/lib/colour.ts`): club and
+country colours as a 24% tint; white or black primaries hand over to the secondary; lines
+and labels in a club colour are lifted until they read on the dark base. Credits in the
+footer: images from API-Football, ratings from Global Football Rankings.
 
 ## Live status contract
 

@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import "@fontsource-variable/inter";
+import "@fontsource/oswald/600.css";
+import "@fontsource/oswald/700.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
+import "flag-icons/css/flag-icons.min.css";
+import "./globals.css";
+import { Footer, Header, LiveBanner } from "@/components/chrome";
+
+export const metadata: Metadata = {
+  title: { default: "Mercato: what is a footballer actually worth?", template: "%s | Mercato" },
+  description:
+    "Fair values for every player in Europe's top five leagues, from how they play, with a range and the reasons, next to Transfermarkt.",
+  metadataBase: new URL("https://mercato.kanishka-sarkar.com"),
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html lang="en" className="h-full">
+      <body className="flex min-h-full flex-col">
+        <Header />
+        <Suspense fallback={null}>
+          <LiveBanner />
+        </Suspense>
+        <main className="flex-1">{children}</main>
+        <Footer />
+      </body>
+    </html>
+  );
+}
