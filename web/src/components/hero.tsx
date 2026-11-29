@@ -1,8 +1,9 @@
 import { HeroVideo } from "./hero-video";
+import { HeroWord } from "./hero-word";
 import { SearchBox } from "./search-box";
 
 // The home page hero, after charlesleclerc.com: the film in an inset frame on a grid, with
-// notched corners (a label top left, search bottom right) and one giant word in the middle.
+// notched corners (a label top left, search bottom right) and one giant animated word.
 export function Hero() {
   return (
     <section className="hero-grid relative px-2 pb-2 pt-2 sm:px-3 sm:pb-3">
@@ -13,14 +14,7 @@ export function Hero() {
         <div aria-hidden className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgb(15_20_18/0.55)_100%)]" />
 
         <div className="absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
-          <h1 className="hero-word display select-none text-text">Mercato</h1>
-          <p className="stagger-1 mt-4 max-w-md text-sm text-text/80 sm:text-base">
-            What is a footballer actually worth?
-          </p>
-          <a href="#lists" className="stagger-2 mt-8 flex flex-col items-center gap-2 text-[0.68rem] font-medium uppercase tracking-[0.2em] text-text/75 hover:text-text">
-            Scroll to explore
-            <span className="scroll-line block h-8 w-px bg-text/60" />
-          </a>
+          <HeroWord />
         </div>
       </div>
 

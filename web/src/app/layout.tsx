@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import "@fontsource-variable/inter";
+import "@fontsource-variable/anybody/standard.css";
 import "@fontsource/oswald/600.css";
 import "@fontsource/oswald/700.css";
 import "@fontsource/jetbrains-mono/400.css";

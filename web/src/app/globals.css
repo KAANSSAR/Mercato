@@ -195,14 +195,35 @@ a {
     0 100%, 0 var(--nl-h), var(--nl-w) var(--nl-h));
 }
 .hero-word {
-  font-weight: 600;
-  font-size: clamp(5.5rem, 23vw, 24rem);
-  line-height: 0.8;
-  letter-spacing: -0.01em;
-  text-shadow: 0 6px 40px rgb(0 0 0 / 0.25);
-  animation: rise 1.3s cubic-bezier(0.16, 0.8, 0.24, 1) 0.1s both;
+  display: flex;
+  font-family: "Anybody Variable", var(--font-display);
+  font-size: clamp(3rem, 12.5vw, 13rem);
+  line-height: 0.82;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  /* lime with a slow light sweep across it */
+  background: linear-gradient(100deg, var(--accent) 0%, var(--accent) 40%, #f4ffc9 50%, var(--accent) 60%, var(--accent) 100%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 8px 40px rgb(0 0 0 / 0.35));
+  animation: sheen 7s ease-in-out 1.6s infinite;
 }
-.stagger-1 { animation: fade-up 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.5s both; }
-.stagger-2 { animation: fade-up 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.8s both; }
-@keyframes scroll-line { 0% { transform: scaleY(0); transform-origin: top; } 50% { transform: scaleY(1); transform-origin: top; } 51% { transform-origin: bottom; } 100% { transform: scaleY(0); transform-origin: bottom; } }
-.scroll-line { animation: scroll-line 2s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+@keyframes sheen { 0% { background-position: 100% 0; } 60%, 100% { background-position: 0% 0; } }
+.hero-letter {
+  display: inline-block;
+  font-variation-settings: "wdth" 130, "wght" 900;
+  transition: font-variation-settings 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: letter-in 1.1s cubic-bezier(0.2, 0.9, 0.25, 1.15) both;
+  background: inherit;
+  background-size: inherit;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+@keyframes letter-in {
+  0% { opacity: 0; font-variation-settings: "wdth" 50, "wght" 100; transform: translateY(40%); }
+  60% { opacity: 1; }
+  100% { opacity: 1; font-variation-settings: "wdth" 130, "wght" 900; transform: none; }
+}
+.hero-letter:hover { font-variation-settings: "wdth" 50, "wght" 900; transform: translateY(-4%); }
