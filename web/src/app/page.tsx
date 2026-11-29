@@ -14,7 +14,7 @@ export default function Home() {
     <>
     <div className="relative isolate">
       <HeroBackdrop />
-      <section className="stagger mx-auto max-w-6xl px-5 pb-16 pt-16 sm:pt-24">
+      <section className="stagger mx-auto flex min-h-[78vh] max-w-6xl flex-col justify-center px-5 pb-20 pt-16 sm:pt-24">
         <p className="label text-accent">Mercato · Europe&apos;s top five leagues</p>
         <h1 className="display mt-4 max-w-4xl text-6xl sm:text-8xl">
           What is a footballer actually worth?
