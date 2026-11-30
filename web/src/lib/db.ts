@@ -8,17 +8,22 @@ import postgres from "postgres";
 const url = process.env.DATABASE_URL;
 
 export const sql = url
-  ? postgres(url, { prepare: false, max: 5, idle_timeout: 20, connect_timeout: 10 })
+  ? postgres(url, { prepare: false, max: 10, idle_timeout: 20, connect_timeout: 10 })
   : null;
 
 export async function rows<T>(
   run: (db: postgres.Sql) => Promise<T[]>,
 ): Promise<T[]> {
   if (!sql) return [];
+  const start = Date.now();
   try {
     return await run(sql);
   } catch (e) {
     console.error("database query failed", e);
     return [];
+  } finally {
+    // shows up in the Vercel build and function logs when the database is slow
+    const ms = Date.now() - start;
+    if (ms > 3000) console.warn(`slow database query: ${ms}ms`, run.toString().slice(0, 160));
   }
 }

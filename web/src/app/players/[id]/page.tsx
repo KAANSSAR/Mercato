@@ -17,7 +17,7 @@ import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate } from "@/lib/format";
 // Only the best-known pages are built ahead; the rest render on their first visit and are
 // cached from then on. Building every page made the build crawl, since Vercel builds in
 // the US and the database is in Singapore.
-const BUILD_PAGES = 20;
+const BUILD_PAGES = 5;
 
 export async function generateStaticParams() {
   const ids = await topPlayerIds(BUILD_PAGES);
