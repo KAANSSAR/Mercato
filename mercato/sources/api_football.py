@@ -12,6 +12,10 @@ import httpx
 from mercato.config import settings
 
 BASE_URL = "https://v3.football.api-sports.io"
+# API-Sports' edge now and then answers a GitHub runner with 403 (or 429/5xx) for a
+# request that works a minute later, so those get a couple of retries before failing.
+RETRY_STATUS = {403, 429, 500, 502, 503, 504}
+RETRY_WAITS = (5, 20)  # seconds before the 2nd and 3rd attempt
 CACHE_DIR = Path("data/api_cache")
 
 
@@ -49,7 +53,7 @@ class ApiFootball:
         if wait > 0:
             time.sleep(wait)
 
-        resp = self.client.get(f"/{path}", params=params)
+        resp = self._send(f"/{path}", params)
         self._last_call = time.monotonic()
         self.requests_made += 1
 
@@ -68,6 +72,21 @@ class ApiFootball:
                 raise BudgetExceeded(errors["requests"])
             raise RuntimeError(f"API-Football error on {path}: {errors}")
         return body
+
+    def _send(self, url: str, params: dict) -> httpx.Response:
+        """One GET, retried on the edge's passing refusals and on network errors."""
+        for wait in (*RETRY_WAITS, None):
+            try:
+                resp = self.client.get(url, params=params)
+                if resp.status_code not in RETRY_STATUS or wait is None:
+                    return resp
+                print(f"API-Football {url}: HTTP {resp.status_code}, retrying in {wait}s", flush=True)
+            except httpx.TransportError as e:
+                if wait is None:
+                    raise
+                print(f"API-Football {url}: {e!r}, retrying in {wait}s", flush=True)
+            time.sleep(wait)
+        raise AssertionError("unreachable")
 
     def cached(self, path: str, refresh: bool = False, **params) -> dict:
         """GET with an on-disk cache, so interrupted jobs resume without re-spending requests."""
@@ -95,7 +114,7 @@ class ApiFootball:
 
     def status(self) -> dict:
         """Account status. Does not count against the daily quota."""
-        resp = self.client.get("/status")
+        resp = self._send("/status", {})
         resp.raise_for_status()
         body = resp.json()
         # a bad or revoked key comes back as errors plus an empty list, not a status
