@@ -79,8 +79,13 @@ export function SearchBox({ placeholder = "Search players, clubs, countries", bi
   const counts = Object.fromEntries(TABS.map((t) =>
     [t.key, t.key === "all" ? hits.length : hits.filter((h) => h.kind === t.key).length]));
 
+  // picking a result leaves the box empty, so coming back to a page (even through the
+  // back button, which keeps the page as it was) doesn't show the last search
   function go(href: string) {
     setOpen(false);
+    setQ("");
+    setHits([]);
+    setActive(-1);
     input.current?.blur();
     router.push(href);
   }
@@ -118,7 +123,7 @@ export function SearchBox({ placeholder = "Search players, clubs, countries", bi
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           onChange={(e) => { setQ(e.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)} onKeyDown={onKeyDown}
-          className={`w-full rounded-full border border-line bg-panel text-text placeholder:text-dim focus:border-accent focus:outline-none ${big ? "py-3.5 pl-13 pr-5 text-base" : "py-2 pl-10 pr-12 text-sm"}`} />
+          className={`w-full rounded-full border border-line bg-panel text-text placeholder:text-dim focus:border-accent focus:outline-none ${big ? "py-3.5 pl-13 pr-5 text-base" : "py-2 pl-10 pr-12 text-base sm:text-sm"}`} />
         {shortcut && !q && (
           <kbd className="num pointer-events-none absolute right-3.5 top-1/2 hidden -translate-y-1/2 text-[11px] text-dim sm:block">⌘K</kbd>
         )}

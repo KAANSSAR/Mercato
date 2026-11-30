@@ -6,16 +6,17 @@ import { SearchBox } from "./search-box";
 import { SectionLink } from "./section-link";
 
 /** Phones: the header's links as a pill bar floating above the bottom edge, always in reach
- *  of a thumb. The current page is lit. Search opens a search box just above the bar. */
+ *  of a thumb. The current page is lit, away from home there is a Home button in the
+ *  middle, and Search opens a search box just above the bar. */
 export function BottomNav() {
   const [searching, setSearching] = useState(false);
   return (
     <>
     {searching && <SearchSheet close={() => setSearching(false)} />}
     <nav aria-label="Main"
-      className="fixed inset-x-0 z-40 flex justify-center px-4 sm:hidden"
+      className="fixed inset-x-0 z-40 flex justify-center px-3 sm:hidden"
       style={{ bottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
-      <div className="flex items-stretch gap-1 rounded-full border border-line bg-panel/95 p-1.5 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.7)] backdrop-blur-md">
+      <div className="flex items-stretch gap-0.5 rounded-full border border-line bg-panel/95 p-1 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.7)] backdrop-blur-md">
         <Suspense fallback={<Items path="" kind={null} plain search={() => setSearching(true)} searching={false} />}>
           <Live search={() => setSearching((x) => !x)} searching={searching} close={() => setSearching(false)} />
         </Suspense>
@@ -52,7 +53,7 @@ function SearchSheet({ close }: { close: () => void }) {
   );
 }
 
-const item = "bottom-nav-item flex min-w-[4.25rem] flex-col items-center gap-0.5 rounded-full px-3 py-1.5 text-[11px] font-medium";
+const item = "bottom-nav-item flex min-w-[3.25rem] flex-col items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-1.5 text-[10.5px] font-medium";
 
 function Items({ path, kind, plain, search, searching }:
     { path: string; kind: string | null; plain?: boolean; search: () => void; searching: boolean }) {
@@ -65,6 +66,12 @@ function Items({ path, kind, plain, search, searching }:
       <Link href="/rankings?kind=under" className={item} aria-current={on(path === "/rankings" && kind === "under")}>
         <Icon d="M6 3h12l4 6-10 12L2 9zM2 9h20M12 21L8 9l4-6 4 6z" />Undervalued
       </Link>
+      {/* away from the home page, a home button in the middle */}
+      {!plain && path !== "/" && (
+        <Link href="/" className={item}>
+          <Icon d="M3 10.5L12 3l9 7.5M5 9v11h5v-6h4v6h5V9" />Home
+        </Link>
+      )}
       {/* the static shell can't read the URL, so it gets a plain link until the page loads */}
       {plain
         ? <Link href="/#method" className={item}>{HELP}How it works</Link>
@@ -81,7 +88,7 @@ const HELP = <Icon d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 
 
 function Icon({ d }: { d: string }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8"
+    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={d} />
     </svg>
