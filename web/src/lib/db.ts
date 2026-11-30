@@ -6,7 +6,10 @@ import postgres from "postgres";
 // Without DATABASE_URL (a local build with no database) every query returns no rows, so the
 // site builds and renders its empty states instead of failing.
 const url = process.env.DATABASE_URL;
-const OPTIONS = { prepare: false, connect_timeout: 10 } as const;
+// max_pipeline 1: postgres.js normally pipelines up to 100 queries on one connection, and
+// through Supabase's transaction pooler a pipelined query can wait forever for its answer.
+// One query per connection at a time avoids that.
+const OPTIONS = { prepare: false, connect_timeout: 10, max_pipeline: 1 } as const;
 
 // During `next build`, Next abandons and restarts prerenders, and a shared pool can be left
 // waiting on a connection that belonged to an abandoned one, which hangs every later query.
