@@ -6,21 +6,11 @@ import { Suspense } from "react";
 import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { AsOf } from "@/components/as-of";
 import { PlayerTable } from "@/components/lists";
-import { currentNationIds, getNation, getNationPlayers } from "@/lib/data";
+import { getNation, getNationPlayers } from "@/lib/data";
 import { eur, gap, LINE_OF, LINES } from "@/lib/format";
 
 // A country as a team: every player of that nationality in the top five leagues, valued.
 // National team fixtures aren't in the data yet, so this is the pool a coach picks from.
-
-// Only the best-known pages are built ahead; the rest render on their first visit and are
-// cached from then on. Building every page made the build crawl, since Vercel builds in
-// the US and the database is in Singapore.
-const BUILD_PAGES = 5;
-
-export async function generateStaticParams() {
-  const ids = await currentNationIds(BUILD_PAGES);
-  return (ids.length ? ids : [0]).map((id) => ({ id: String(id) }));
-}
 
 export async function generateMetadata(props: PageProps<"/nations/[id]">): Promise<Metadata> {
   const { id } = await props.params;

@@ -10,20 +10,10 @@ import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { Gap } from "@/components/lists";
 import { Crest, Flag, PlayerPhoto } from "@/components/media";
 import { chartColour } from "@/lib/colour";
-import { getPlayer, getTmHistory, topPlayerIds } from "@/lib/data";
+import { getPlayer, getTmHistory } from "@/lib/data";
 import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate } from "@/lib/format";
 
 // the most valuable players are built ahead; everyone else on first visit, then cached
-// Only the best-known pages are built ahead; the rest render on their first visit and are
-// cached from then on. Building every page made the build crawl, since Vercel builds in
-// the US and the database is in Singapore.
-const BUILD_PAGES = 5;
-
-export async function generateStaticParams() {
-  const ids = await topPlayerIds(BUILD_PAGES);
-  return (ids.length ? ids : [0]).map((id) => ({ id: String(id) }));
-}
-
 export async function generateMetadata(props: PageProps<"/players/[id]">): Promise<Metadata> {
   const { id } = await props.params;
   const p = await getPlayer(Number(id));
