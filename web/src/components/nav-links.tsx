@@ -20,7 +20,7 @@ function Plain() {
     <>
       <Link href="/rankings" className="nav-link">Rankings</Link>
       <Link href="/rankings?kind=under" className="nav-link">Undervalued</Link>
-      <a href="/#method" className="nav-link">How it works</a>
+      <Link href="/#method" className="nav-link">How it works</Link>
     </>
   );
 }

@@ -16,17 +16,31 @@ export function HeroVideo() {
     const url = window.innerWidth * Math.min(2, window.devicePixelRatio || 1) >= 1600
       ? "/hero/hero-1080.mp4" : "/hero/hero.mp4";
     const off = () => reduced.matches || !!saver;
+    // iOS only autoplays a video it can see is muted, and React sets `muted` as a property,
+    // not the attribute, so set both before giving it a source
+    v.muted = true;
+    v.defaultMuted = true;
+    v.setAttribute("muted", "");
+    v.setAttribute("playsinline", "");
+    const play = () => { if (!off()) v.play().catch(() => {}); };
     const apply = () => {
       if (off()) { v.pause(); return; }
       if (!v.src) v.src = url;
-      v.play().catch(() => {});
+      play();
     };
     apply();
+    v.addEventListener("canplay", play, { once: true });
+    // if the phone still blocked it (Low Power Mode does), start on the first touch or scroll
+    const nudge = () => { if (v.paused) play(); };
+    window.addEventListener("touchstart", nudge, { passive: true, once: true });
+    window.addEventListener("scroll", nudge, { passive: true, once: true });
     reduced.addEventListener("change", apply);
     // don't spend battery playing it while the tab is hidden
     const vis = () => { if (document.hidden) v.pause(); else if (!off()) v.play().catch(() => {}); };
     document.addEventListener("visibilitychange", vis);
     return () => {
+      window.removeEventListener("touchstart", nudge);
+      window.removeEventListener("scroll", nudge);
       reduced.removeEventListener("change", apply);
       document.removeEventListener("visibilitychange", vis);
     };

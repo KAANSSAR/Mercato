@@ -107,6 +107,12 @@ body {
   .nav-link:hover, .nav-link[aria-current="page"] { background: var(--panel-2); color: var(--text); }
   .nav-link:active { transform: scale(0.95); }
 
+  /* phones' floating bottom bar: muted until hovered, lime on the page you're on */
+  .bottom-nav-item { color: var(--muted); transition: background-color 0.15s, color 0.15s, transform 0.1s; }
+  .bottom-nav-item:hover { color: var(--text); background: var(--panel-2); }
+  .bottom-nav-item[aria-current="page"] { color: var(--accent); background: var(--panel-2); }
+  .bottom-nav-item:active { transform: scale(0.93); }
+
   /* cards that are links lift and catch the accent on hover */
   .link-card { transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s, background-color 0.2s; }
   .link-card:hover {
@@ -131,7 +137,7 @@ body {
 }
 
 a, button, summary, [role="button"], label[for] { cursor: pointer; }
-:is(a, button, input, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+:is(a, button, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
 
 @layer base {
   a {
@@ -228,7 +234,7 @@ a, button, summary, [role="button"], label[for] { cursor: pointer; }
   background-size: 56px 56px;
 }
 @media (max-width: 640px) {
-  .hero-grid { --nl-w: 150px; --nl-h: 52px; --nr-w: 100%; --nr-h: 68px; --slant: 18px; }
+  .hero-grid { --nl-w: 150px; --nl-h: 52px; --nr-w: min(300px, 82%); --nr-h: 60px; --slant: 18px; }
 }
 .hero-frame {
   clip-path: polygon(
@@ -271,3 +277,12 @@ a, button, summary, [role="button"], label[for] { cursor: pointer; }
 .intro-flash { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: var(--accent); transform: scaleX(0); animation: intro-flash 0.45s cubic-bezier(0.7, 0, 0.2, 1) 1.62s forwards; }
 @keyframes intro-flash { 50% { transform: scaleX(1); opacity: 1; } to { transform: scaleX(1); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .intro { display: none; } .intro-play header { animation: none; } }
+
+/* room under the footer so the phones' bottom bar never covers it */
+.to-top { bottom: 1.5rem; }
+@media (max-width: 639px) {
+  body { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+  .to-top { bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
+  .search-sheet { bottom: calc(5.5rem + env(safe-area-inset-bottom)); animation: sheet-in 0.2s ease-out both; }
+}
+@keyframes sheet-in { from { opacity: 0; transform: translateY(8px); } }

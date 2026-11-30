@@ -7,7 +7,7 @@ import { SearchBox } from "./search-box";
 export function Hero() {
   return (
     <section className="hero-grid relative px-2 pb-2 pt-2 sm:px-3 sm:pb-3">
-      <div className="hero-frame relative isolate h-[calc(100svh-5rem)] min-h-[520px] overflow-hidden rounded-[18px]">
+      <div className="hero-frame relative isolate h-[calc(100svh-11.5rem)] min-h-[460px] sm:h-[calc(100svh-5rem)] sm:min-h-[520px] overflow-hidden rounded-[18px]">
         <HeroVideo />
         {/* even darkening, deeper at the edges, so the word and the notches read */}
         <div aria-hidden className="absolute inset-0 bg-[rgb(15_20_18/0.38)]" />
@@ -22,7 +22,7 @@ export function Hero() {
       <div className="absolute left-2 top-2 flex sm:top-3 h-[var(--nl-h)] w-[var(--nl-w)] items-center px-4 sm:left-3">
         <p className="label leading-snug text-muted"><span className="hidden sm:inline">Fair values<br /></span>Europe&apos;s top five</p>
       </div>
-      <div className="absolute bottom-2 right-2 flex h-[var(--nr-h)] w-[var(--nr-w)] items-center pl-1 pr-1 sm:bottom-3 sm:right-3 sm:pl-6">
+      <div className="absolute bottom-2 right-2 flex h-[var(--nr-h)] w-[var(--nr-w)] items-center pl-6 pr-0.5 sm:bottom-3 sm:right-3 sm:pr-1">
         <SearchBox placeholder="Search players, clubs, countries" dropUp />
       </div>
     </section>

@@ -1,20 +1,21 @@
-import Link from "next/link";
 import { getStatus } from "@/lib/data";
 import { shortDate } from "@/lib/format";
 import { HoverMark } from "./hover-mark";
+import { LogoLink } from "./logo-link";
 import { NavLinks } from "./nav-links";
 import { SearchBox } from "./search-box";
 
 export function Header() {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center gap-6 px-5 py-3">
-        <Link href="/" className="logo-link display flex items-center gap-2 text-2xl tracking-wide">
+      <div className="relative mx-auto flex max-w-6xl items-center justify-center gap-6 px-4 py-3 sm:justify-start sm:px-5">
+        <LogoLink className="logo-link display flex shrink-0 items-center gap-2 text-2xl tracking-wide">
           <HoverMark size={26} />
           Mercato
-        </Link>
+        </LogoLink>
         <NavLinks />
-        <div className="ml-auto w-full max-w-sm">
+        {/* phones search from the bottom bar instead */}
+        <div className="ml-auto hidden w-full min-w-0 max-w-sm sm:block">
           <SearchBox shortcut />
         </div>
       </div>

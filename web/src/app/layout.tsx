@@ -8,6 +8,8 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "flag-icons/css/flag-icons.min.css";
 import "./globals.css";
+import { BottomNav } from "@/components/bottom-nav";
+import { ToTop } from "@/components/to-top";
 import { Footer, Header, LiveBanner } from "@/components/chrome";
 import { INTRO_SCRIPT } from "@/components/intro";
 
@@ -33,6 +35,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </Suspense>
         <main className="flex-1">{children}</main>
         <Footer />
+        <BottomNav />
+        <ToTop />
       </body>
     </html>
   );
