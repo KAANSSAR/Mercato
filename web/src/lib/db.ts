@@ -8,7 +8,7 @@ import postgres from "postgres";
 const url = process.env.DATABASE_URL;
 
 export const sql = url
-  ? postgres(url, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10 })
+  ? postgres(url, { prepare: false, max: 5, idle_timeout: 20, connect_timeout: 10 })
   : null;
 
 export async function rows<T>(

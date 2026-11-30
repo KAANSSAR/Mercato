@@ -10,8 +10,13 @@ import { Crest } from "@/components/media";
 import { currentClubIds, getClub, getSquad } from "@/lib/data";
 import { eur, gap, LEAGUE, LINE_OF, LINES } from "@/lib/format";
 
+// Only the best-known pages are built ahead; the rest render on their first visit and are
+// cached from then on. Building every page made the build crawl, since Vercel builds in
+// the US and the database is in Singapore.
+const BUILD_PAGES = 20;
+
 export async function generateStaticParams() {
-  const ids = await currentClubIds();
+  const ids = await currentClubIds(BUILD_PAGES);
   return (ids.length ? ids : [0]).map((id) => ({ id: String(id) }));
 }
 

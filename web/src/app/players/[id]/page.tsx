@@ -14,8 +14,13 @@ import { getPlayer, getTmHistory, topPlayerIds } from "@/lib/data";
 import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate } from "@/lib/format";
 
 // the most valuable players are built ahead; everyone else on first visit, then cached
+// Only the best-known pages are built ahead; the rest render on their first visit and are
+// cached from then on. Building every page made the build crawl, since Vercel builds in
+// the US and the database is in Singapore.
+const BUILD_PAGES = 20;
+
 export async function generateStaticParams() {
-  const ids = await topPlayerIds(60);
+  const ids = await topPlayerIds(BUILD_PAGES);
   return (ids.length ? ids : [0]).map((id) => ({ id: String(id) }));
 }
 

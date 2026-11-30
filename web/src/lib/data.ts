@@ -307,12 +307,13 @@ export async function getNationPlayers(nationId: number): Promise<PlayerCard[]> 
   return r.map(card);
 }
 
-export async function currentNationIds(): Promise<number[]> {
+/** The nations with the most current top five players, for prerendering at build. */
+export async function currentNationIds(limit: number): Promise<number[]> {
   "use cache";
   cacheLife("hours");
   const r = await rows((db) => db`
-    select distinct nation_id as id from players where current_top5 and nation_id is not null
-    order by 1`);
+    select nation_id as id from players where current_top5 and nation_id is not null
+    group by nation_id order by count(*) desc limit ${limit}`);
   return r.map((x) => Number(x.id));
 }
 
@@ -325,10 +326,17 @@ export async function topPlayerIds(limit: number): Promise<number[]> {
   return r.map((x) => Number(x.mercato_id));
 }
 
-export async function currentClubIds(): Promise<number[]> {
+/** The current top five clubs with the most valuable squads, for prerendering at build. */
+export async function currentClubIds(limit: number): Promise<number[]> {
   "use cache";
   cacheLife("hours");
-  const r = await rows((db) => db`select id from clubs where current_top5 order by id`);
+  const r = await rows((db) => db`
+    select c.id from clubs c
+    left join players p on p.club_id = c.id and p.current_top5
+    left join valuations v on v.mercato_id = p.mercato_id
+      and v.model_run_id = (select max(id) from model_runs)
+    where c.current_top5
+    group by c.id order by coalesce(sum(v.p50_eur), 0) desc limit ${limit}`);
   return r.map((x) => Number(x.id));
 }
 
