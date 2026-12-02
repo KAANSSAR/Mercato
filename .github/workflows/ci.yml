@@ -6,13 +6,25 @@ on:
 
 jobs:
   test:
+    name: test (python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
       - run: uv sync --extra dev --extra model  # the valuation tests need xgboost
       - run: uv run ruff check .
-      - run: uv run pytest -q
+      - run: uv run pytest -q --junitxml=pytest.xml
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.13'
+        with:
+          name: pytest
+          path: pytest.xml
 
   web:
     runs-on: ubuntu-latest
@@ -20,8 +32,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -29,3 +41,37 @@ jobs:
       - run: npm ci
       - run: npx eslint .
       - run: npm run build  # no DATABASE_URL here: checks the site builds with empty data
+
+  # After a green run on main, writes the test count to the badges branch, which the
+  # README's "tests" badge reads through shields.io.
+  badge:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [test, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: pytest
+      - name: Count passing tests
+        run: |
+          python3 - <<'PY'
+          import json, xml.etree.ElementTree as ET
+          root = ET.parse("pytest.xml").getroot()
+          s = root if root.tag == "testsuite" else root.find("testsuite")
+          total, failed = int(s.get("tests")), int(s.get("failures")) + int(s.get("errors"))
+          passed = total - failed - int(s.get("skipped"))
+          badge = {"schemaVersion": 1, "label": "tests", "message": f"{passed} passing",
+                   "color": "brightgreen" if not failed else "red"}
+          json.dump(badge, open("tests.json", "w"))
+          print(badge)
+          PY
+      - name: Publish to the badges branch
+        run: |
+          git init -q badges && mv tests.json badges/ && cd badges
+          git checkout -q -b badges
+          git add tests.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "tests badge: run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" badges

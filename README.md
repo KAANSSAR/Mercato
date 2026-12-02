@@ -7,6 +7,14 @@
 <p align="center"><b>What is a footballer actually worth?</b></p>
 
 <p align="center">
+  <a href="https://github.com/KAANSSAR/Mercato/actions/workflows/ci.yml"><img src="https://github.com/KAANSSAR/Mercato/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&logoColor=white" alt="Python 3.11 | 3.12 | 3.13" />
+  <a href="https://github.com/KAANSSAR/Mercato/actions/workflows/ci.yml"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/KAANSSAR/Mercato/badges/tests.json" alt="Tests" /></a>
+  <img src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white" alt="Next.js 16" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-yellow" alt="MIT license" /></a>
+</p>
+
+<p align="center">
   Fair values for every player in Europe's top five leagues, worked out from how they play.<br />
   Live at <a href="https://mercato.kanishka-sarkar.com"><b>mercato.kanishka-sarkar.com</b></a>
 </p>
@@ -135,5 +143,5 @@ npm run dev
 - [API-Football](https://www.api-football.com): current squads
 - [Global Football Rankings](https://globalfootballrankings.com): league, club and FIFA ratings
 
-Mercato is an independent project by [Kanishka Sarkar](https://www.linkedin.com/in/kanishka-sarkar).
+Code is MIT licensed. Mercato is an independent project by [Kanishka Sarkar](https://www.linkedin.com/in/kanishka-sarkar).
 It is not affiliated with any club, league or Transfermarkt.
