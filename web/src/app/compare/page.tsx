@@ -133,8 +133,14 @@ function Board({ a, b, pa, pb }: { a: Player; b: Player; pa: Profile[]; pb: Prof
                 </div>
                 <div className="relative mt-2 h-3 rounded-full bg-line/60">
                   {p.p10 != null && p.p90 != null && (
+                    // the range can run past the scale; clip it at the end of the track and fade it
+                    // out there so it reads as "and beyond" instead of leaking off the card
                     <span className="absolute inset-y-0 rounded-full opacity-30"
-                      style={{ left: `${(p.p10 / maxV) * 100}%`, width: `${((p.p90 - p.p10) / maxV) * 100}%`, background: c }} />
+                      style={{
+                        left: `${(Math.min(p.p10, maxV) / maxV) * 100}%`,
+                        width: `${((Math.min(p.p90, maxV) - Math.min(p.p10, maxV)) / maxV) * 100}%`,
+                        background: p.p90 > maxV ? `linear-gradient(90deg, ${c} 70%, transparent)` : c,
+                      }} />
                   )}
                   {p.p50 != null && <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(p.p50 / maxV) * 100}%`, background: c }} />}
                   {p.tm != null && <span title="Transfermarkt" className="absolute -inset-y-1 w-0.5 bg-text" style={{ left: `${(p.tm / maxV) * 100}%` }} />}
