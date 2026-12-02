@@ -70,8 +70,10 @@ jobs:
       - name: Publish to the badges branch
         run: |
           git init -q badges && mv tests.json badges/ && cd badges
+          # Vercel builds every branch from web/: this tells it not to deploy this one
+          mkdir web && echo '{"git":{"deploymentEnabled":false}}' > web/vercel.json
           git checkout -q -b badges
-          git add tests.json
+          git add tests.json web/vercel.json
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -qm "tests badge: run ${{ github.run_number }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" badges

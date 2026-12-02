@@ -53,7 +53,7 @@ REPL_SLIVER = 0.05
 
 
 def snapshot_rows(apps: pd.DataFrame, clubs: pd.DataFrame, info: pd.DataFrame,
-                  cutoff) -> pd.DataFrame:
+                  cutoff, min_minutes: int = SNAP_MINUTES) -> pd.DataFrame:
     """Top-5 regulars on 1 July of each year up to the cutoff."""
     a = apps[["player_id", "player_club_id", "date", "minutes_played"]].copy()
     a["date"] = pd.to_datetime(a["date"])
@@ -67,7 +67,7 @@ def snapshot_rows(apps: pd.DataFrame, clubs: pd.DataFrame, info: pd.DataFrame,
         w = a[(a["date"] < as_of) & (a["date"] >= as_of - pd.Timedelta(days=365))]
         mins = w.groupby("player_id")["minutes_played"].sum()
         last = w.sort_values("date").groupby("player_id").tail(1).set_index("player_id")
-        reg = mins[mins >= SNAP_MINUTES].index
+        reg = mins[mins >= min_minutes].index
         r = pd.DataFrame({"player_id": reg, "as_of": as_of, "year": year,
                           "club_id": last.loc[reg, "player_club_id"].to_numpy()})
         r["league"] = r["club_id"].map(league)

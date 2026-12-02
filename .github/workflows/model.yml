@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
       - run: uv sync --extra model --extra data
       - name: Transfermarkt dataset
         run: |
@@ -30,5 +30,8 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - run: uv run python -m mercato.model.track_record
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - run: uv run python -m mercato.scouting.twins
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

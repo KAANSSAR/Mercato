@@ -73,6 +73,10 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
                   </Link>
                 )}
               </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Link href={`/twins?player=${p.id}`} className="chip">Find his twin</Link>
+                <Link href={`/compare?a=${p.id}`} className="chip">Compare</Link>
+              </div>
             </div>
           </div>
 

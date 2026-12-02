@@ -25,8 +25,10 @@ Mercato gives every player in the Premier League, LaLiga, Serie A, Bundesliga an
 value: a central figure, a likely range (P10 to P90) and the reasons behind it. Each value
 sits next to Transfermarkt's, so you can see where the model and the market disagree.
 
-It also has club, country and league pages, rankings, an undervalued list, and a public
-track record that scores the model against what actually happened in the transfer market.
+It also has club, country and league pages, rankings, an undervalued list, a **Twin
+Finder** (the nearest seasons or careers to any player's), a head-to-head **Compare**, and
+a public track record that scores the model against what actually happened in the transfer
+market.
 
 ## How a value is made
 
@@ -92,7 +94,7 @@ Mercato's own club Elo ─┘      (Python jobs)                         (server
 |---|---|---|
 | `squads` | daily | Current squads from API-Football, so transfers show up between dataset releases |
 | `gfr` | daily | League, club and FIFA ratings from Global Football Rankings |
-| `model` | weekly | Refits the model, writes valuations and the track record |
+| `model` | weekly | Refits the model, writes valuations, the track record and Twin Finder profiles |
 | `media` | weekly | Club crests, flags, player photos and kit colours |
 | `plan-check` | daily | Watches the API-Football plan and quota |
 | `ci` | every push | Ruff and pytest |
@@ -115,6 +117,7 @@ is switched on.
 | `mercato/jobs/` | Scheduled jobs: squads, media, post-match, backfill |
 | `mercato/features/` | Club Elo, opponent adjustment, GFR anchoring |
 | `mercato/model/` | Rating, projection, valuation, explanations, track record |
+| `mercato/scouting/` | Twin Finder: season and career profiles, nearest neighbours |
 | `mercato/mapping/` | Matching players and clubs across sources |
 | `db/` | Schema, migrations and manual overrides |
 | `web/` | The Next.js site |

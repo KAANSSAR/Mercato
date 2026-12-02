@@ -542,3 +542,96 @@ export async function getFifaRanking(limit = 211): Promise<{ rows: FifaRow[]; as
            rows: r.map((x) => ({ rank: Number(x.rank), team: x.team, points: Number(x.points),
              confederation: x.confederation ?? null, nationId: num(x.nation_id), flag: x.flag_code ?? null })) };
 }
+
+// ---------- Twin Finder ----------
+
+export type Metric = { v: number; z: number; p: number };
+export type Profile = {
+  id: number;
+  name: string;
+  photo: string | null;
+  group: string | null;
+  line: string;
+  season: number;            // season end year (2026 = 2025-26); 0 = career
+  clubId: number | null;
+  club: string | null;
+  clubLogo: string | null;
+  age: number | null;
+  minutes: number;
+  metrics: Record<string, Metric>;
+  seasons: number | null;    // career only: how many seasons, from first to last
+  first: number | null;
+  last: number | null;
+  active: boolean;           // a current top-five player
+};
+export type Twin = Profile & { rank: number; distance: number };
+
+function profile(r: Record<string, unknown>): Profile {
+  const m = (r.metrics as Record<string, unknown>) ?? {};
+  const metrics: Record<string, Metric> = {};
+  for (const [k, v] of Object.entries(m)) if (v && typeof v === "object") metrics[k] = v as Metric;
+  return {
+    id: Number(r.mercato_id), name: String(r.name), photo: (r.photo_url as string) ?? null,
+    group: (r.position_group as string) ?? null, line: String(r.line), season: Number(r.season),
+    clubId: num(r.club_id), club: (r.club as string) ?? null, clubLogo: (r.club_logo as string) ?? null,
+    age: num(r.age), minutes: Number(r.minutes), metrics,
+    seasons: num(m.seasons), first: num(m.first), last: num(m.last), active: Boolean(r.current_top5),
+  };
+}
+
+const PROFILE = (db: postgres.Sql) => db`
+  select s.mercato_id, s.season, s.line, s.age, s.minutes, s.metrics,
+         coalesce(s.position_group, p.position_group) as position_group,
+         p.name, p.photo_url, p.current_top5, c.id as club_id, c.name as club, c.logo_url as club_logo
+  from player_seasons s
+  join players p on p.mercato_id = s.mercato_id
+  left join clubs c on c.id = s.club_id`;
+
+/** Every season profile of a player, newest first, then his career profile (season 0). */
+export async function getProfiles(id: number): Promise<Profile[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select * from (${PROFILE(db)}) x where x.mercato_id = ${id}
+    order by (x.season = 0), x.season desc`);
+  return r.map(profile);
+}
+
+/** The nearest seasons (season > 0) or careers (season 0, pool all or active). */
+export async function getTwins(id: number, season: number, pool: "all" | "active"): Promise<Twin[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select x.*, t.rank, t.distance
+    from twins t
+    join (${PROFILE(db)}) x on x.mercato_id = t.twin_mercato_id and x.season = t.twin_season
+    where t.mercato_id = ${id} and t.season = ${season} and t.pool = ${season === 0 ? pool : "all"}
+    order by t.rank`);
+  return r.map((x) => ({ ...profile(x), rank: Number(x.rank), distance: Number(x.distance) }));
+}
+
+/** Players with a twin profile, the most valuable first: the Twin Finder's suggestions. */
+export async function twinSuggestions(limit = 8): Promise<PlayerCard[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select * from (${CARD(db)}) s
+    where exists (select 1 from player_seasons ps where ps.mercato_id = s.mercato_id)
+    order by s.p50_eur desc nulls last limit ${limit}`);
+  return r.map(card);
+}
+
+export type TwinPool = { seasons: number; careers: number; first: number | null; last: number | null };
+
+/** How big the Twin Finder's pool is, for its method notes. */
+export async function getTwinPool(): Promise<TwinPool> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select count(*) filter (where season > 0) as seasons, count(*) filter (where season = 0) as careers,
+           min(season) filter (where season > 0) as first, max(season) as last
+    from player_seasons`);
+  const x = r[0] ?? {};
+  return { seasons: Number(x.seasons ?? 0), careers: Number(x.careers ?? 0),
+           first: num(x.first), last: num(x.last) };
+}

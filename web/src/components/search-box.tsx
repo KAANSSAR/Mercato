@@ -16,10 +16,13 @@ type Tab = (typeof TABS)[number]["key"];
 const KIND_LABEL: Record<Hit["kind"], string> = { player: "Player", club: "Club", country: "Country" };
 
 /** Search with suggestions as you type, labelled Player, Club or Country. Enter on a
- * suggestion opens it; Enter with nothing picked goes to the full results page. */
+ * suggestion opens it; Enter with nothing picked goes to the full results page.
+ * pickPlayer turns it into a player picker (Twin Finder, Compare): players only, and a pick
+ * goes to that URL with {id} replaced by the player's id. */
 export function SearchBox({ placeholder = "Search players, clubs, countries", big = false,
-                            shortcut = false, dropUp = false }:
-    { placeholder?: string; big?: boolean; shortcut?: boolean; dropUp?: boolean }) {
+                            shortcut = false, dropUp = false, pickPlayer }:
+    { placeholder?: string; big?: boolean; shortcut?: boolean; dropUp?: boolean;
+      pickPlayer?: string }) {
   const router = useRouter();
   const listId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -75,7 +78,10 @@ export function SearchBox({ placeholder = "Search players, clubs, countries", bi
     return () => window.removeEventListener("keydown", onKey);
   }, [shortcut]);
 
-  const shown = q.trim().length < 2 ? [] : tab === "all" ? hits : hits.filter((h) => h.kind === tab);
+  const pool = pickPlayer
+    ? hits.filter((h) => h.kind === "player").map((h) => ({ ...h, href: pickPlayer.replace("{id}", String(h.id)) }))
+    : hits;
+  const shown = q.trim().length < 2 ? [] : tab === "all" ? pool : pool.filter((h) => h.kind === tab);
   const counts = Object.fromEntries(TABS.map((t) =>
     [t.key, t.key === "all" ? hits.length : hits.filter((h) => h.kind === t.key).length]));
 
@@ -101,7 +107,8 @@ export function SearchBox({ placeholder = "Search players, clubs, countries", bi
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (active >= 0 && shown[active]) go(shown[active].href);
-      else if (q.trim().length >= 2) go(`/search?q=${encodeURIComponent(q.trim())}`);
+      else if (pickPlayer && shown[0]) go(shown[0].href);
+      else if (!pickPlayer && q.trim().length >= 2) go(`/search?q=${encodeURIComponent(q.trim())}`);
     } else if (e.key === "Escape") {
       setOpen(false);
       input.current?.blur();
@@ -131,7 +138,7 @@ export function SearchBox({ placeholder = "Search players, clubs, countries", bi
 
       {showPanel && (
         <div className={`absolute left-0 right-0 z-40 min-w-[300px] ${dropUp ? "bottom-full mb-2" : "top-full mt-2"} overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl shadow-black/50`}>
-          <div className="flex gap-1.5 border-b border-line p-2.5">
+          {!pickPlayer && <div className="flex gap-1.5 border-b border-line p-2.5">
             {TABS.map((t) => (
               <button key={t.key} type="button" onClick={() => { setTab(t.key); setActive(-1); input.current?.focus(); }}
                 className={`chip ${tab === t.key ? "border-text bg-text text-bg" : "hover:text-text"}`}>
@@ -139,7 +146,7 @@ export function SearchBox({ placeholder = "Search players, clubs, countries", bi
                 {t.key !== "all" && counts[t.key] > 0 && <span className="opacity-60">{counts[t.key]}</span>}
               </button>
             ))}
-          </div>
+          </div>}
           <ul id={listId} role="listbox" className="max-h-[60vh] overflow-y-auto py-1">
             {shown.map((h, i) => (
               <li key={`${h.kind}-${h.id}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}>
@@ -159,11 +166,13 @@ export function SearchBox({ placeholder = "Search players, clubs, countries", bi
               <li className="px-4 py-5 text-sm text-muted">{loading ? "Searching…" : "No matches."}</li>
             )}
           </ul>
-          <a href={`/search?q=${encodeURIComponent(q.trim())}`}
-            onClick={(e) => { e.preventDefault(); go(`/search?q=${encodeURIComponent(q.trim())}`); }}
-            className="block border-t border-line px-4 py-2.5 text-xs text-muted transition-colors hover:bg-panel-2 hover:text-accent">
-            All results for “{q.trim()}”
-          </a>
+          {!pickPlayer && (
+            <a href={`/search?q=${encodeURIComponent(q.trim())}`}
+              onClick={(e) => { e.preventDefault(); go(`/search?q=${encodeURIComponent(q.trim())}`); }}
+              className="block border-t border-line px-4 py-2.5 text-xs text-muted transition-colors hover:bg-panel-2 hover:text-accent">
+              All results for “{q.trim()}”
+            </a>
+          )}
         </div>
       )}
     </div>

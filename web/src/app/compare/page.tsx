@@ -1,0 +1,203 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { A_COLOUR, B_COLOUR, Butterfly, DualProjection } from "@/components/compare";
+import { Count } from "@/components/count";
+import { Loader } from "@/components/logo";
+import { Crest, PlayerPhoto } from "@/components/media";
+import { SearchBox } from "@/components/search-box";
+import { getPlayer, getProfiles, type Player, type Profile } from "@/lib/data";
+import { CURRENT_SEASON, eur, gap, LEAGUE, POSITION, shortDate } from "@/lib/format";
+import { closeness, TWIN_METRICS } from "@/lib/twins";
+
+export const metadata: Metadata = {
+  title: "Compare players",
+  description: "Two players side by side: Mercato values, how they play, and where they're heading.",
+};
+
+type SP = Promise<Record<string, string | string[] | undefined>>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const idOf = (v: string | undefined) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+
+const COMPONENTS = [
+  { key: "output", label: "Output", about: "Goals and assists per 90, for match difficulty and league" },
+  { key: "impact", label: "Impact", about: "Team results with him on, against what Elo expected" },
+  { key: "defence", label: "Defence", about: "Goals conceded with him on, against what Elo expected" },
+  { key: "minutes", label: "Minutes", about: "Share of his team's minutes" },
+  { key: "opposition", label: "Opposition", about: "How strong the teams he played against were" },
+  { key: "team_level", label: "Team level", about: "How strong his own team is" },
+];
+
+export default function ComparePage(props: PageProps<"/compare">) {
+  return (
+    <div className="rise mx-auto max-w-6xl px-5 pb-10 pt-10">
+      <p className="label">Compare</p>
+      <h1 className="display mt-1 text-5xl">Head to head</h1>
+      <Suspense fallback={<Loader label="Lining them up" />}>
+        <Compare searchParams={props.searchParams} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function Compare({ searchParams }: { searchParams: SP }) {
+  const sp = await searchParams;
+  const ia = idOf(one(sp.a)), ib = idOf(one(sp.b));
+  const [a, b, pa, pb] = await Promise.all([
+    ia ? getPlayer(ia) : null, ib ? getPlayer(ib) : null,
+    ia ? getProfiles(ia) : [], ib ? getProfiles(ib) : [],
+  ]);
+
+  return (
+    <>
+      <section className="mt-6 grid items-stretch gap-4 md:grid-cols-[1fr_auto_1fr]">
+        <Side p={a} colour={A_COLOUR} pick={`/compare?a={id}${ib ? `&b=${ib}` : ""}`} />
+        <div className="relative z-[1] -my-6 flex items-center justify-center md:my-0">
+          <span className="display grid h-11 w-11 place-items-center rounded-full border border-line bg-panel text-base text-muted md:h-14 md:w-14 md:text-xl">vs</span>
+        </div>
+        <Side p={b} colour={B_COLOUR} pick={`/compare?${ia ? `a=${ia}&` : ""}b={id}`} />
+      </section>
+      {a && b ? <Board a={a} b={b} pa={pa} pb={pb} /> : (
+        <p className="mt-6 text-sm text-muted">Pick two players to see them side by side.</p>
+      )}
+    </>
+  );
+}
+
+function Side({ p, colour, pick }: { p: Player | null; colour: string; pick: string }) {
+  return (
+    <div className="card relative overflow-hidden p-5" style={p ? { borderColor: colour } : undefined}>
+      {p ? (
+        <div className="flex items-center gap-4">
+          <span className="rounded-full p-0.5" style={{ boxShadow: `0 0 0 2px ${colour}` }}>
+            <PlayerPhoto src={p.photo} name={p.name} size={64} />
+          </span>
+          <div className="min-w-0">
+            <p className="label">{p.group ? POSITION[p.group] : "Player"}{p.age != null ? ` · ${p.age}` : ""}</p>
+            <Link href={`/players/${p.id}`} className="text-link display mt-1 block truncate text-2xl sm:text-3xl">{p.name}</Link>
+            {p.club && (
+              <span className="mt-1 flex items-center gap-2 text-sm text-muted">
+                <Crest src={p.clubLogo} name={p.club} size={18} />{p.club}
+              </span>
+            )}
+          </div>
+        </div>
+      ) : <p className="label mb-3">Pick a player</p>}
+      <div className="mt-4">
+        <SearchBox placeholder={p ? "Swap player" : "Search a player"} pickPlayer={pick} />
+      </div>
+    </div>
+  );
+}
+
+function Board({ a, b, pa, pb }: { a: Player; b: Player; pa: Profile[]; pb: Profile[] }) {
+  const ca = pa.find((x) => x.season === 0) ?? null;
+  const cb = pb.find((x) => x.season === 0) ?? null;
+  const dist = ca && cb && ca.line === cb.line
+    ? Math.sqrt(TWIN_METRICS.reduce((s, m) => s + ((ca.metrics[m.key]?.z ?? 0) - (cb.metrics[m.key]?.z ?? 0)) ** 2, 0))
+    : null;
+  const comp = (p: Player, k: string) => { const v = Number(p.components[k]); return Number.isFinite(v) ? v : null; };
+  const path = (p: Player) => [p.rating, ...(Array.isArray(p.components.projected_rating)
+    ? (p.components.projected_rating as (number | null)[]) : [])];
+  const maxV = Math.max(a.p50 ?? 0, b.p50 ?? 0, a.tm ?? 0, b.tm ?? 0, 1);
+
+  const facts: [string, string, string][] = [
+    ["Age", a.age != null ? `${a.age}` : "–", b.age != null ? `${b.age}` : "–"],
+    ["Position", a.group ? POSITION[a.group] : "–", b.group ? POSITION[b.group] : "–"],
+    ["League", a.league ? LEAGUE[a.league] ?? a.league : "–", b.league ? LEAGUE[b.league] ?? b.league : "–"],
+    ["Height", a.height ? `${a.height} cm` : "–", b.height ? `${b.height} cm` : "–"],
+    ["Foot", a.foot ?? "–", b.foot ?? "–"],
+    ["Contract end", shortDate(a.contractUntil), shortDate(b.contractUntil)],
+  ];
+
+  return (
+    <>
+      {/* what they're worth */}
+      <section className="mt-6 grid gap-6 lg:grid-cols-2">
+        <div className="card p-6">
+          <p className="label">Value</p>
+          <h2 className="mt-1 text-xl font-semibold">Mercato against the market</h2>
+          <div className="mt-5 space-y-5">
+            {[{ p: a, c: A_COLOUR }, { p: b, c: B_COLOUR }].map(({ p, c }) => (
+              <div key={p.id} style={{ color: c }}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="truncate text-sm text-muted">{p.name}</span>
+                  <Count className="display text-4xl normal-case" duration={1400}>{eur(p.p50)}</Count>
+                </div>
+                <div className="relative mt-2 h-3 rounded-full bg-line/60">
+                  {p.p10 != null && p.p90 != null && (
+                    <span className="absolute inset-y-0 rounded-full opacity-30"
+                      style={{ left: `${(p.p10 / maxV) * 100}%`, width: `${((p.p90 - p.p10) / maxV) * 100}%`, background: c }} />
+                  )}
+                  {p.p50 != null && <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(p.p50 / maxV) * 100}%`, background: c }} />}
+                  {p.tm != null && <span title="Transfermarkt" className="absolute -inset-y-1 w-0.5 bg-text" style={{ left: `${(p.tm / maxV) * 100}%` }} />}
+                </div>
+                <p className="mt-1.5 flex justify-between text-xs text-dim">
+                  <span>likely {eur(p.p10)} – {eur(p.p90)}</span>
+                  <span>Transfermarkt <span className="num text-muted">{eur(p.tm)}</span> · {gap(p.p50, p.tm)}</span>
+                </p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-4 text-xs text-dim">Filled bar: Mercato value. Faint band: likely range. White tick: Transfermarkt.</p>
+        </div>
+
+        <div className="card p-6">
+          <p className="label">The basics</p>
+          <h2 className="mt-1 text-xl font-semibold">Side by side</h2>
+          <table className="mt-4 w-full text-sm">
+            <tbody>
+              {[["Rating", a.rating != null ? `${Math.round(a.rating)}` : "–", b.rating != null ? `${Math.round(b.rating)}` : "–"] as [string, string, string], ...facts].map(([k, va, vb]) => (
+                <tr key={k} className="border-b border-line/60 transition-colors last:border-0 hover:bg-panel-2/60">
+                  <td className="num py-2.5 pr-2 text-left" style={{ color: A_COLOUR }}>{va}</td>
+                  <td className="label py-2.5 text-center">{k}</td>
+                  <td className="num py-2.5 pl-2 text-right" style={{ color: B_COLOUR }}>{vb}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* how they play */}
+      <section className="mt-6 grid gap-6 lg:grid-cols-2">
+        <div className="card p-6">
+          <p className="label">How they play</p>
+          <h2 className="mt-1 text-xl font-semibold">Rating components</h2>
+          <p className="mb-4 text-xs text-dim">Percentiles against regulars in each one&apos;s own position.</p>
+          <Butterfly a={a.name} b={b.name}
+            rows={COMPONENTS.map((c) => ({ label: c.label, about: c.about, a: comp(a, c.key), b: comp(b, c.key) }))} />
+        </div>
+        <div className="card p-6">
+          <p className="label">Where they&apos;re heading</p>
+          <h2 className="mt-1 text-xl font-semibold">Projected rating</h2>
+          <div className="mt-4">
+            <DualProjection startYear={CURRENT_SEASON} a={{ name: a.name, path: path(a) }} b={{ name: b.name, path: path(b) }} />
+          </div>
+        </div>
+      </section>
+
+      {/* career profiles, the Twin Finder's metrics */}
+      {ca && cb && (
+        <section className="card mt-6 p-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="label">Career profiles</p>
+              <h2 className="mt-1 text-xl font-semibold">The Twin Finder&apos;s view</h2>
+            </div>
+            {dist != null ? (
+              <span className="chip">statistical distance <Count className="num text-text">{dist.toFixed(2)}</Count> · {closeness(dist)}</span>
+            ) : <span className="chip">different lines: no distance</span>}
+          </div>
+          <p className="mb-4 mt-1 text-xs text-dim">Percentiles of each one&apos;s whole top-five career, against careers in the same position.</p>
+          <Butterfly a={a.name} b={b.name}
+            rows={TWIN_METRICS.map((m) => ({ label: m.label, about: m.about, a: ca.metrics[m.key]?.p ?? null, b: cb.metrics[m.key]?.p ?? null }))} />
+          <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
+            <Link href={`/twins?player=${a.id}&season=overall`} className="chip">{a.name}&apos;s twins</Link>
+            <Link href={`/twins?player=${b.id}&season=overall`} className="chip">{b.name}&apos;s twins</Link>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
