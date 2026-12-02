@@ -5,9 +5,10 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { SearchBox } from "./search-box";
 import { SectionLink } from "./section-link";
 
-/** Phones: the header's links as a pill bar floating above the bottom edge, always in reach
- *  of a thumb. The current page is lit, away from home there is a Home button in the
- *  middle, and Search opens a search box just above the bar. */
+/** Phones: the main pages as a pill bar floating above the bottom edge, always in reach of a
+ *  thumb: Rankings, Twin Finder, Compare and Search, with Home in the middle away from the
+ *  home page. Search opens a sheet above the bar with the search box and the rest of the
+ *  site (Undervalued, How it works). The current page is lit. */
 export function BottomNav() {
   const [searching, setSearching] = useState(false);
   return (
@@ -43,10 +44,15 @@ function SearchSheet({ close }: { close: () => void }) {
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [close]);
+  const more = "chip gap-1.5 py-1.5 text-[13px]";
   return (
     <>
       <div className="fixed inset-0 z-40 bg-bg/60 backdrop-blur-sm sm:hidden" onClick={close} aria-hidden />
       <div ref={box} className="search-sheet fixed inset-x-3 z-50 sm:hidden">
+        <div className="mb-2 flex flex-wrap justify-center gap-1.5" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) close(); }}>
+          <Link href="/rankings?kind=under" className={more}><Small d={GEM} />Undervalued</Link>
+          <SectionLink id="method" className={more}><Small d={HELP_D} />How it works</SectionLink>
+        </div>
         <SearchBox placeholder="Search players, clubs, countries" big dropUp />
       </div>
     </>
@@ -58,13 +64,14 @@ const item = "bottom-nav-item flex min-w-[3.25rem] flex-col items-center gap-0.5
 function Items({ path, kind, plain, search, searching }:
     { path: string; kind: string | null; plain?: boolean; search: () => void; searching: boolean }) {
   const on = (yes: boolean) => (yes ? "page" : undefined);
+  void kind;
   return (
     <>
-      <Link href="/rankings" className={item} aria-current={on(path === "/rankings" && kind !== "under")}>
+      <Link href="/rankings" className={item} aria-current={on(path === "/rankings")}>
         <Icon d="M4 20V10M10 20V4M16 20v-7M22 20H2" />Rankings
       </Link>
-      <Link href="/rankings?kind=under" className={item} aria-current={on(path === "/rankings" && kind === "under")}>
-        <Icon d="M6 3h12l4 6-10 12L2 9zM2 9h20M12 21L8 9l4-6 4 6z" />Undervalued
+      <Link href="/twins" className={item} aria-current={on(path === "/twins")}>
+        <Icon d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM15 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-3.3 3.1-6 7-6M22 21c0-3.3-3.1-6-7-6M9 15c1.2-.6 2-.9 3-.9s1.8.3 3 .9" />Twins
       </Link>
       {/* away from the home page, a home button in the middle */}
       {!plain && path !== "/" && (
@@ -72,10 +79,9 @@ function Items({ path, kind, plain, search, searching }:
           <Icon d="M3 10.5L12 3l9 7.5M5 9v11h5v-6h4v6h5V9" />Home
         </Link>
       )}
-      {/* the static shell can't read the URL, so it gets a plain link until the page loads */}
-      {plain
-        ? <Link href="/#method" className={item}>{HELP}How it works</Link>
-        : <SectionLink id="method" className={item}>{HELP}How it works</SectionLink>}
+      <Link href="/compare" className={item} aria-current={on(path === "/compare")}>
+        <Icon d="M7 4L3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8" />Compare
+      </Link>
       <button type="button" className={item} onClick={search} aria-expanded={searching}
         aria-current={searching ? "page" : undefined}>
         <Icon d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" />Search
@@ -84,7 +90,17 @@ function Items({ path, kind, plain, search, searching }:
   );
 }
 
-const HELP = <Icon d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01" />;
+const GEM = "M6 3h12l4 6-10 12L2 9zM2 9h20M12 21L8 9l4-6 4 6z";
+const HELP_D = "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01";
+
+function Small({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={d} />
+    </svg>
+  );
+}
 
 function Icon({ d }: { d: string }) {
   return (
