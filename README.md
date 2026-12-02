@@ -1,160 +1,139 @@
-<div align="center">
+<p align="center">
+  <img src="web/src/app/icon.svg" width="72" alt="Mercato logo" />
+</p>
 
-<img src="https://raw.githubusercontent.com/KAANSSAR/KAANSSAR/main/ticker-header.svg" width="100%"/>
+<h1 align="center">Mercato</h1>
 
-<br/>
+<p align="center"><b>What is a footballer actually worth?</b></p>
 
-<a href="https://www.linkedin.com/in/kanishka-sarkar/"><img src="https://img.shields.io/badge/LINKEDIN-000000?style=for-the-badge&logo=linkedin&logoColor=5FD068&labelColor=000000&color=0D0D0D"></a>
-<a href="https://kanishka-sarkar.com"><img src="https://img.shields.io/badge/PORTFOLIO-000000?style=for-the-badge&logo=googlechrome&logoColor=A78BFA&labelColor=000000&color=0D0D0D"></a>
-<img src="https://img.shields.io/badge/SYDNEY,_AU-000000?style=for-the-badge&logo=googlemaps&logoColor=FF6B6B&labelColor=000000&color=0D0D0D">
+<p align="center">
+  Fair values for every player in Europe's top five leagues, worked out from how they play.<br />
+  Live at <a href="https://mercato.kanishka-sarkar.com"><b>mercato.kanishka-sarkar.com</b></a>
+</p>
 
-<br/><br/>
+---
 
-<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=700&size=22&duration=2800&pause=900&color=5FD068&background=00000000&center=true&vCenter=true&width=750&lines=BID+%3A+CARDINAL+%2F%2F+STRATUM+%2F%2F+OPE;QUANT+FINANCE+%2B+AGENTIC+AI+SYSTEMS;SWE+(HONS)+%40+UNIVERSITY+OF+SYDNEY+%2726" />
+Mercato gives every player in the Premier League, LaLiga, Serie A, Bundesliga and Ligue 1 a
+value: a central figure, a likely range (P10 to P90) and the reasons behind it. Each value
+sits next to Transfermarkt's, so you can see where the model and the market disagree.
 
-</div>
+It also has club, country and league pages, rankings, an undervalued list, and a public
+track record that scores the model against what actually happened in the transfer market.
 
-<br/>
+## How a value is made
 
-<img src="https://capsule-render.vercel.app/api?type=rect&color=5FD068&height=3&width=100%25" width="100%"/>
+**1. Rating (0 to 100): how well he plays for his position.** Only on-pitch evidence,
+over three seasons weighted towards the recent one:
 
-## PROFILE
+- **Output:** goals and assists per 90, weighted by the opponent's strength and shrunk
+  for small samples.
+- **Impact:** his team's results above what was expected in the games he played.
+- **Defence:** goals conceded below what was expected in the games he played.
+- **Minutes:** his share of his club's minutes.
+- **Opposition** and **team level:** how strong the opponents and teams he played with
+  were.
 
-<table>
-<tr>
-<td width="58%" valign="top">
+Each one is compared with regulars in the same position, using fixed, published weights,
+so a rating means the same thing on every page.
 
-I build tools at the intersection of code and markets. Currently working on a suite of quant analytics systems: **Cardinal**, a full-stack equity terminal with live DCF valuation and four agentic AI analysts, **Stratum**, a cross-sectional momentum engine for the NSE500, and an **Options Pricing Engine** covering Black-Scholes, binomial trees, and Monte Carlo.
+**2. Projection: where that rating is going.** Regressions fitted on every top-five
+regular since 2016 project his rating over each season he has left, capturing age curves
+and regression to the mean. Those seasons are discounted into a single index. No club,
+league or buyer premium goes in: two players who play the same get the same value,
+wherever they play.
 
-Final-year Software Engineering (Honours) at the University of Sydney, graduating December 2026. My honours thesis, a deterministic degree-planning engine for USYD and UTS with a language model that explains but never decides, is open source. Previously built a production multi-agent system at TCS Garage.
+**3. Euro scale: turning the order into money.** Mercato ranks every player within his
+line (attack, midfield, defence, goalkeepers). The 20th-ranked defender gets the value of
+the 20th most valuable regular defender on Transfermarkt. The order is entirely Mercato's.
+**A player's own Transfermarkt value is never an input to his Mercato value.**
 
-</td>
-<td width="42%" valign="top">
+Every value ships with TreeSHAP drivers (performance, age, position), and players with
+little evidence are flagged as low confidence rather than given a confident number.
+
+## The track record
+
+The model is re-run as of 1 July each year since 2019, using only what was known on that
+date, then scored on the following year:
+
+- **Rank agreement:** how closely Mercato's order matched Transfermarkt's at the time.
+- **The trend test:** when Mercato rated a player above the market, did his market value
+  rise over the next year? Players are split into five groups, from most under-rated to
+  most over-rated, and compared with peers of the same line and age.
+- **Fees:** for players sold that year, how far Mercato and Transfermarkt each were from
+  the fee actually paid.
+
+The headline finding is that the market has moved Mercato's way in every season tested.
+Transfermarkt is still the better predictor of transfer fees, and the site says so: the
+section is titled *"Mercato prices football, not fees."* Live numbers are on the
+[home page](https://mercato.kanishka-sarkar.com).
+
+## Architecture
 
 ```
-KSAR <Equity> DES
-
-Kanishka Sarkar
-Sydney, AU
-
-Sector     Quant Finance / AI
-Role       SWE (Hons), Final Yr
-Building   CDN / STM / OPE
-Status     ACTIVE
+transfermarkt-datasets ─┐
+API-Football ───────────┤
+Global Football Rankings┼─► GitHub Actions ─► Supabase Postgres ─► Next.js on Vercel
+Mercato's own club Elo ─┘      (Python jobs)                         (server-side reads only)
 ```
 
-</td>
-</tr>
-</table>
+- **Visitors only read the database.** Pages are rendered and cached on the server. No
+  visitor ever triggers an API call or sees a key.
+- **Scheduled jobs:**
 
-<img src="https://capsule-render.vercel.app/api?type=rect&color=5FD068&height=3&width=100%25" width="100%"/>
-
-## STACK
-
-<div align="center">
-
-![Python](https://img.shields.io/badge/PYTHON-000000?style=for-the-badge&logo=python&logoColor=5FD068)
-![TypeScript](https://img.shields.io/badge/TYPESCRIPT-000000?style=for-the-badge&logo=typescript&logoColor=4ECDC4)
-![React](https://img.shields.io/badge/REACT-000000?style=for-the-badge&logo=react&logoColor=FFE66D)
-![Next.js](https://img.shields.io/badge/NEXT.JS-000000?style=for-the-badge&logo=nextdotjs&logoColor=A78BFA)
-![FastAPI](https://img.shields.io/badge/FASTAPI-000000?style=for-the-badge&logo=fastapi&logoColor=FF8C42)
-![Streamlit](https://img.shields.io/badge/STREAMLIT-000000?style=for-the-badge&logo=streamlit&logoColor=5FD068)
-![PostgreSQL](https://img.shields.io/badge/POSTGRESQL-000000?style=for-the-badge&logo=postgresql&logoColor=FF5DA2)
-![Tailwind](https://img.shields.io/badge/TAILWIND-000000?style=for-the-badge&logo=tailwindcss&logoColor=4ECDC4)
-![Git](https://img.shields.io/badge/GIT-000000?style=for-the-badge&logo=git&logoColor=FF6B6B)
-![Docker](https://img.shields.io/badge/DOCKER-000000?style=for-the-badge&logo=docker&logoColor=A78BFA)
-
-**Gemini API** &nbsp;·&nbsp; **OR-Tools** &nbsp;·&nbsp; **Ollama** &nbsp;·&nbsp; **YOLO11** &nbsp;·&nbsp; **Framer Motion** &nbsp;·&nbsp; **Parquet**
-
-</div>
-
-<img src="https://capsule-render.vercel.app/api?type=rect&color=5FD068&height=3&width=100%25" width="100%"/>
-
-## POSITIONS (PROJECTS)
-
-**Quant & Finance Systems**
-
-| Ticker | Project | Detail |
+| Job | When | What |
 |---|---|---|
-| `CDN` | **[Cardinal](https://github.com/KAANSSAR/Cardinal)** | Full-stack equity analysis terminal: live DCF valuation, quant signal analytics, and algo backtesting across US, Indian, and European markets, with four agentic AI analysts interpreting each lens. FastAPI, React, TypeScript, Gemini 2.5. |
-| `STM` | **[Stratum](https://github.com/KAANSSAR/Stratum)** | Cross-sectional momentum analytics engine for the NSE500. Columnar Parquet storage, YAML-driven signal config, dual-criterion momentum detection. |
-| `OPE` | **[Options Pricing Engine](https://github.com/KAANSSAR/Options-Pricing-Engine)** | Black-Scholes, Binomial Tree (CRR), and Monte Carlo pricing with a live IV solver, a 7-tab Streamlit dashboard, and a 220-test suite. |
+| `squads` | daily | Current squads from API-Football, so transfers show up between dataset releases |
+| `gfr` | daily | League, club and FIFA ratings from Global Football Rankings |
+| `model` | weekly | Refits the model, writes valuations and the track record |
+| `media` | weekly | Club crests, flags, player photos and kit colours |
+| `plan-check` | daily | Watches the API-Football plan and quota |
+| `ci` | every push | Ruff and pytest |
 
-**Research**
+Live match updates (`post-match`) are built but paused until the API-Football Pro plan
+is switched on.
 
-| Ticker | Project | Detail |
-|---|---|---|
-| `HON` | **[Honours Thesis](https://github.com/KAANSSAR/honours-thesis)** | Deterministic rule engine that builds, checks and repairs engineering degree plans at USYD and UTS when a student fails a unit. All 1,497 single-failure repairs valid, verified by an independent checker and a CP-SAT model that proves the repair shortest in 93.8% of cases. A Qwen3-8B layer turns questions into engine calls and explains the result, but never decides validity. Python, OR-Tools, Ollama. |
+## Stack
 
-**Applied AI / Computer Vision**
+- **Data and model:** Python 3.11+, pandas, NumPy, XGBoost, SciPy, psycopg, uv
+- **Database:** Supabase Postgres, with migrations in `db/migrations`
+- **Web:** Next.js 16 (App Router, Cache Components), React 19, Tailwind v4, TypeScript
+- **Hosting:** Vercel, Cloudflare DNS, GitHub Actions
 
-| Ticker | Project | Detail |
-|---|---|---|
-| `CTL` | **[CattleScanner](https://github.com/KAANSSAR/CattleScanner)** | Real-time cattle hip height measurement using YOLO11 pose estimation and OAK-D depth cameras, 91.3% mAP@50. PyQt5 GUI with live depth stream, ground calibration, and CSV export. |
+## Layout
 
-**Personal**
+| Path | What |
+|---|---|
+| `mercato/sources/` | One client per data source |
+| `mercato/jobs/` | Scheduled jobs: squads, media, post-match, backfill |
+| `mercato/features/` | Club Elo, opponent adjustment, GFR anchoring |
+| `mercato/model/` | Rating, projection, valuation, explanations, track record |
+| `mercato/mapping/` | Matching players and clubs across sources |
+| `db/` | Schema, migrations and manual overrides |
+| `web/` | The Next.js site |
+| `tests/` | pytest suite |
 
-| Ticker | Project | Detail |
-|---|---|---|
-| `PRT` | **[Portfolio](https://github.com/KAANSSAR/Portfolio)** | Personal site showcasing work across quant finance, agentic AI, and computer vision. Next.js 15, TypeScript, Framer Motion. |
+## Running it locally
 
-<div align="center">
+```bash
+uv sync --extra dev
+cp .env.example .env              # fill in DATABASE_URL and API_FOOTBALL_KEY
+uv run pytest
+uv run python -m mercato.model.value --dry   # fit and check the model, write nothing
+```
 
-<a href="https://github.com/KAANSSAR/Cardinal"><img src="https://img.shields.io/badge/REPO-CARDINAL-000000?style=for-the-badge&logo=github&logoColor=5FD068&labelColor=000000&color=0D0D0D"></a>
-<a href="https://github.com/KAANSSAR/Stratum"><img src="https://img.shields.io/badge/REPO-STRATUM-000000?style=for-the-badge&logo=github&logoColor=5FD068&labelColor=000000&color=0D0D0D"></a>
-<a href="https://github.com/KAANSSAR/Options-Pricing-Engine"><img src="https://img.shields.io/badge/REPO-OPTIONS_PRICING-000000?style=for-the-badge&logo=github&logoColor=5FD068&labelColor=000000&color=0D0D0D"></a>
-<a href="https://github.com/KAANSSAR/honours-thesis"><img src="https://img.shields.io/badge/REPO-HONOURS_THESIS-000000?style=for-the-badge&logo=github&logoColor=5FD068&labelColor=000000&color=0D0D0D"></a>
-<a href="https://github.com/KAANSSAR/CattleScanner"><img src="https://img.shields.io/badge/REPO-CATTLESCANNER-000000?style=for-the-badge&logo=github&logoColor=5FD068&labelColor=000000&color=0D0D0D"></a>
-<a href="https://github.com/KAANSSAR/Portfolio"><img src="https://img.shields.io/badge/REPO-PORTFOLIO-000000?style=for-the-badge&logo=github&logoColor=5FD068&labelColor=000000&color=0D0D0D"></a>
+Run the site from `web/`, which needs `DATABASE_URL` set:
 
-</div>
+```bash
+cd web
+npm install
+npm run dev
+```
 
-<img src="https://capsule-render.vercel.app/api?type=rect&color=5FD068&height=3&width=100%25" width="100%"/>
+## Data and credits
 
-## METRICS
+- [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets) (CC0): matches, appearances, fees and market values
+- [API-Football](https://www.api-football.com): current squads
+- [Global Football Rankings](https://globalfootballrankings.com): league, club and FIFA ratings
 
-<div align="center">
-
-<img src="https://raw.githubusercontent.com/KAANSSAR/KAANSSAR/main/stats-card.svg" width="100%"/>
-
-<br/><br/>
-
-<img src="https://raw.githubusercontent.com/KAANSSAR/KAANSSAR/main/touch-grass.svg" width="100%"/>
-
-<sub><code>git log --author="grass" → NO FILLS</code></sub>
-
-</div>
-
-<img src="https://capsule-render.vercel.app/api?type=rect&color=5FD068&height=3&width=100%25" width="100%"/>
-
-## CONTRIBUTION GRAPH
-
-<div align="center">
-
-<img src="https://raw.githubusercontent.com/KAANSSAR/KAANSSAR/output/green-snake.svg" width="100%" />
-
-</div>
-
-<img src="https://capsule-render.vercel.app/api?type=rect&color=5FD068&height=3&width=100%25" width="100%"/>
-
-## BACKGROUND
-
-**Education:** Bachelor of Software Engineering (Honours), The University of Sydney. Graduating December 2026.
-
-**Experience:** TCS Garage (built a production multi-agent agentic system for a BFSI client) · Hanlon Industries (PowerFab production tracking, .NET MAUI) · Zion Cloud Solutions (US government cloud infrastructure proposals)
-
-**Leadership:** Student Representative, USYD School of ECE (4th-year/PG Cohort) · VP External Affairs, Enactus Sydney · International Representative, SYNCS
-
-<img src="https://capsule-render.vercel.app/api?type=rect&color=5FD068&height=3&width=100%25" width="100%"/>
-
-<div align="center">
-
-<sub>OPEN TO COLLABORATIONS IN QUANT FINANCE, AI/ML, AND SYSTEMS ENGINEERING</sub>
-
-<br/><br/>
-
-<img src="https://komarev.com/ghpvc/?username=KAANSSAR&label=PROFILE+VIEWS&color=5FD068&style=for-the-badge&labelColor=000000" />
-
-<img src="https://capsule-render.vercel.app/api?type=blur&color=0:0A0E14,50:0F2A1A,100:0A0E14&height=90&section=footer" width="100%"/>
-
-</div>
+Mercato is an independent project by [Kanishka Sarkar](https://www.linkedin.com/in/kanishka-sarkar).
+It is not affiliated with any club, league or Transfermarkt.
