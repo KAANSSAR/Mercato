@@ -6,7 +6,7 @@ import { Count } from "@/components/count";
 import { Loader } from "@/components/logo";
 import { Crest, PlayerPhoto } from "@/components/media";
 import { SearchBox } from "@/components/search-box";
-import { getPlayer, getProfiles, type Player, type Profile } from "@/lib/data";
+import { getPlayer, getProfiles, topCards, type Player, type PlayerCard, type Profile } from "@/lib/data";
 import { CURRENT_SEASON, eur, gap, LEAGUE, POSITION, shortDate } from "@/lib/format";
 import { closeness, TWIN_METRICS } from "@/lib/twins";
 
@@ -43,30 +43,28 @@ export default function ComparePage(props: PageProps<"/compare">) {
 async function Compare({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const ia = idOf(one(sp.a)), ib = idOf(one(sp.b));
-  const [a, b, pa, pb] = await Promise.all([
+  const [a, b, pa, pb, top] = await Promise.all([
     ia ? getPlayer(ia) : null, ib ? getPlayer(ib) : null,
-    ia ? getProfiles(ia) : [], ib ? getProfiles(ib) : [],
+    ia ? getProfiles(ia) : [], ib ? getProfiles(ib) : [], topCards(24),
   ]);
 
   return (
     <>
-      <section className="mt-6 grid items-stretch gap-4 md:grid-cols-[1fr_auto_1fr]">
+      <section className="relative z-20 mt-6 grid items-stretch gap-4 md:grid-cols-[1fr_auto_1fr]">
         <Side p={a} colour={A_COLOUR} pick={`/compare?a={id}${ib ? `&b=${ib}` : ""}`} />
         <div className="relative z-[1] -my-6 flex items-center justify-center md:my-0">
           <span className="display grid h-11 w-11 place-items-center rounded-full border border-line bg-panel text-base text-muted md:h-14 md:w-14 md:text-xl">vs</span>
         </div>
         <Side p={b} colour={B_COLOUR} pick={`/compare?${ia ? `a=${ia}&` : ""}b={id}`} />
       </section>
-      {a && b ? <Board a={a} b={b} pa={pa} pb={pb} /> : (
-        <p className="mt-6 text-sm text-muted">Pick two players to see them side by side.</p>
-      )}
+      {a && b ? <Board a={a} b={b} pa={pa} pb={pb} /> : <Empty a={a} b={b} top={top} />}
     </>
   );
 }
 
 function Side({ p, colour, pick }: { p: Player | null; colour: string; pick: string }) {
   return (
-    <div className="card relative overflow-hidden p-5" style={p ? { borderColor: colour } : undefined}>
+    <div className="card relative p-5 focus-within:z-30" style={p ? { borderColor: colour } : undefined}>
       {p ? (
         <div className="flex items-center gap-4">
           <span className="rounded-full p-0.5" style={{ boxShadow: `0 0 0 2px ${colour}` }}>
@@ -82,7 +80,16 @@ function Side({ p, colour, pick }: { p: Player | null; colour: string; pick: str
             )}
           </div>
         </div>
-      ) : <p className="label mb-3">Pick a player</p>}
+      ) : (
+        <div className="flex items-center gap-4">
+          <span className="grid h-16 w-16 flex-none place-items-center rounded-full border border-dashed text-2xl text-dim"
+            style={{ borderColor: colour }}>?</span>
+          <div>
+            <p className="label">Pick a player</p>
+            <p className="mt-1 text-sm text-muted">Search below, or tap a quick pick.</p>
+          </div>
+        </div>
+      )}
       <div className="mt-4">
         <SearchBox placeholder={p ? "Swap player" : "Search a player"} pickPlayer={pick} />
       </div>
@@ -198,6 +205,79 @@ function Board({ a, b, pa, pb }: { a: Player; b: Player; pa: Profile[]; pb: Prof
           </div>
         </section>
       )}
+    </>
+  );
+}
+
+// matchups worth a look: the two most valuable players at each position
+function matchups(top: PlayerCard[]): [PlayerCard, PlayerCard][] {
+  const by = new Map<string, PlayerCard[]>();
+  for (const p of top) {
+    if (!p.group) continue;
+    by.set(p.group, [...(by.get(p.group) ?? []), p]);
+  }
+  const out: [PlayerCard, PlayerCard][] = [];
+  for (const g of ["ST", "W", "AM", "CM", "DM", "CB", "FB", "GK"]) {
+    const ps = by.get(g) ?? [];
+    if (ps.length >= 2) out.push([ps[0], ps[1]]);
+  }
+  return out.slice(0, 6);
+}
+
+function Empty({ a, b, top }: { a: Player | null; b: Player | null; top: PlayerCard[] }) {
+  const pickHref = (id: number) => a ? `/compare?a=${a.id}&b=${id}` : b ? `/compare?a=${id}&b=${b.id}` : `/compare?a=${id}`;
+  const picks = top.filter((p) => p.id !== a?.id && p.id !== b?.id).slice(0, 12);
+  const pairs = matchups(top);
+  return (
+    <>
+      <section className="mt-8">
+        <p className="label mb-3">Quick picks{a || b ? `: who should face ${(a ?? b)!.name}?` : ""}</p>
+        <div className="flex flex-wrap gap-2">
+          {picks.map((p) => (
+            <Link key={p.id} href={pickHref(p.id)} className="chip gap-2 py-1.5 pl-1.5 pr-3">
+              <PlayerPhoto src={p.photo} name={p.name} size={24} />
+              <span className="text-text">{p.name}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {!a && !b && pairs.length > 0 && (
+        <section className="mt-8">
+          <p className="label mb-3">Matchups worth a look</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {pairs.map(([x, y]) => (
+              <Link key={`${x.id}-${y.id}`} href={`/compare?a=${x.id}&b=${y.id}`}
+                className="card link-card group flex items-center gap-3 p-4">
+                <span className="flex flex-none -space-x-3">
+                  <span className="rounded-full ring-2 ring-bg"><PlayerPhoto src={x.photo} name={x.name} size={44} /></span>
+                  <span className="rounded-full ring-2 ring-bg"><PlayerPhoto src={y.photo} name={y.name} size={44} /></span>
+                </span>
+                <span className="min-w-0">
+                  <span className="text-link block truncate text-sm font-medium">
+                    <span style={{ color: A_COLOUR }}>{x.name}</span> <span className="text-dim">vs</span> <span style={{ color: B_COLOUR }}>{y.name}</span>
+                  </span>
+                  <span className="block truncate text-xs text-muted">{x.group ? POSITION[x.group] : ""} · {eur(x.p50)} vs {eur(y.p50)}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="mt-8 grid gap-6 md:grid-cols-3">
+        {[
+          ["Value", "Mercato's value and likely range against Transfermarkt, for both."],
+          ["How they play", "The six rating components, bar against bar, and where each is heading over the next six seasons."],
+          ["Twin Finder view", "Their whole careers on the Twin Finder's metrics, and how statistically close the two are."],
+        ].map(([t, d]) => (
+          <div key={t} className="card p-6">
+            <p className="label">You&apos;ll see</p>
+            <p className="display mt-2 text-3xl">{t}</p>
+            <p className="mt-2 text-sm text-muted">{d}</p>
+          </div>
+        ))}
+      </section>
     </>
   );
 }

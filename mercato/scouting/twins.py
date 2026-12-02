@@ -5,7 +5,9 @@
     uv run python -m mercato.scouting.twins                        # also save to Postgres
 
 Every top-five league season since 2015-16 with at least MIN_MINUTES league and cup
-minutes becomes a profile of METRICS, all from that season alone and all from data we
+minutes becomes a profile of METRICS (seasons from POOL_MINUTES up are the pool twins come
+from; shorter ones, down to MIN_MINUTES, still get twins of their own, so a breakthrough
+teenager can be looked up, but are never offered as anyone's twin), all from that season alone and all from data we
 already hold (Transfermarkt appearances and Mercato's club Elo). No tackles, passes or
 dribbles yet: those arrive with API-Football Pro, and the metric list grows with them.
 
@@ -28,7 +30,8 @@ import json
 import numpy as np
 import pandas as pd
 
-MIN_MINUTES = 1200
+MIN_MINUTES = 450    # enough to get twins of his own
+POOL_MINUTES = 900   # enough to be someone's twin (a regular's season)
 FIRST_SEASON_END = 2016  # 2015-16, the first season with three years of history behind it
 TOP_K = 10
 Z_CAP = 3.5
@@ -75,16 +78,31 @@ def profiles(f: pd.DataFrame) -> pd.DataFrame:
 
 
 def standardise(p: pd.DataFrame) -> pd.DataFrame:
-    """z-scores (median and scaled MAD, capped) and percentiles within line and season."""
+    """z-scores (median and scaled MAD, capped) and percentiles within line and season,
+    both measured on the pool (POOL_MINUTES and up), so short seasons are scored against
+    regulars without moving the yardstick."""
     p = p.copy()
+    p["in_pool"] = p["minutes"] >= POOL_MINUTES
     for k in KEYS:
-        g = p.groupby(["line", "season"])[k]
-        med = g.transform("median")
-        mad = g.transform(lambda s: (s - s.median()).abs().median() * 1.4826)
-        sd = g.transform("std")
-        scale = mad.where(mad > 1e-9, sd).replace(0, np.nan)
-        p[f"z_{k}"] = ((p[k] - med) / scale).fillna(0).clip(-Z_CAP, Z_CAP)
-        p[f"p_{k}"] = (g.rank(pct=True, method="average") * 100).round().astype(int)
+        z = np.zeros(len(p))
+        pct = np.zeros(len(p), dtype=int)
+        for _, g in p.groupby(["line", "season"]):
+            ref = g.loc[g["in_pool"], k].to_numpy(dtype=float)
+            if len(ref) < 2:
+                ref = g[k].to_numpy(dtype=float)
+            med = np.median(ref)
+            scale = np.median(np.abs(ref - med)) * 1.4826
+            if scale <= 1e-9:
+                scale = ref.std() or 1.0
+            x = g[k].to_numpy(dtype=float)
+            pos = p.index.get_indexer(g.index)
+            z[pos] = np.clip((x - med) / scale, -Z_CAP, Z_CAP)
+            srt = np.sort(ref)
+            below = np.searchsorted(srt, x, side="left")
+            upto = np.searchsorted(srt, x, side="right")
+            pct[pos] = np.clip(np.round((below + upto) / 2 / len(srt) * 100), 1, 100).astype(int)
+        p[f"z_{k}"] = z
+        p[f"p_{k}"] = pct
     return p
 
 
@@ -99,7 +117,8 @@ def careers(p: pd.DataFrame) -> pd.DataFrame:
             .sort_values("minutes", ascending=False).drop_duplicates("player_id")
             .set_index("player_id")["line"])
     last = p.sort_values("season").groupby("player_id").tail(1).set_index("player_id")
-    out = agg.assign(line=main, seasons=p.groupby("player_id").size(),
+    pool = p.groupby("player_id")["in_pool"].any() if "in_pool" in p else True
+    out = agg.assign(line=main, seasons=p.groupby("player_id").size(), in_pool=pool,
                      minutes=w.groupby(p["player_id"]).sum(),
                      first=p.groupby("player_id")["season"].min(),
                      last=last["season"], club_id=last["club_id"], group=last["group"])
@@ -197,9 +216,9 @@ def save(seasons: pd.DataFrame, career: pd.DataFrame, active_tm: set[int] | None
 
         s = seasons[seasons["player_id"].isin(mid)].reset_index(drop=True)
         c = career[career["player_id"].isin(mid)].reset_index(drop=True)
-        s_tw = twins_by_line(s, "player_id")
-        c_tw = twins_by_line(c, "player_id")
-        c_act = twins_by_line(c, "player_id", candidates=c["player_id"].isin(active_tm))
+        s_tw = twins_by_line(s, "player_id", candidates=s["in_pool"])
+        c_tw = twins_by_line(c, "player_id", candidates=c["in_pool"])
+        c_act = twins_by_line(c, "player_id", candidates=c["in_pool"] & c["player_id"].isin(active_tm))
 
         def metrics(r) -> dict:
             return {k: {"v": round(float(r[k]), 4), "z": round(float(r[f"z_{k}"]), 3),
@@ -207,7 +226,7 @@ def save(seasons: pd.DataFrame, career: pd.DataFrame, active_tm: set[int] | None
 
         prof = [(mid[int(r.player_id)], int(r.season), cid.get(int(r.club_id)) if pd.notna(r.club_id) else None,
                  r.league, r.group, r.line, round(float(r.age), 1), int(r.minutes),
-                 Jsonb(metrics(r._asdict())))
+                 Jsonb(metrics(r._asdict()) | {"pool": bool(r.in_pool)}))
                 for r in s.itertuples()]
         prof += [(mid[int(r.player_id)], 0, cid.get(int(r.club_id)) if pd.notna(r.club_id) else None,
                   None, r.group, r.line, None, int(r.minutes),
@@ -245,7 +264,7 @@ def show(seasons: pd.DataFrame, career: pd.DataFrame, names: dict, who: str) -> 
         return
     pid = ids[0]
     s = seasons.reset_index(drop=True)
-    tw = twins_by_line(s, "player_id", k=5)
+    tw = twins_by_line(s, "player_id", k=5, candidates=s["in_pool"])
     for i in s.index[s["player_id"] == pid]:
         print(f"\n{names[pid]} {season_label(int(s.at[i, 'season']))}")
         for r in tw[tw["row"] == i].itertuples():
@@ -253,7 +272,7 @@ def show(seasons: pd.DataFrame, career: pd.DataFrame, names: dict, who: str) -> 
             print(f"  #{r.rank} {names.get(s.at[j, 'player_id'])} "
                   f"{season_label(int(s.at[j, 'season']))}  d {r.distance:.2f}")
     c = career.reset_index(drop=True)
-    ct = twins_by_line(c, "player_id", k=5)
+    ct = twins_by_line(c, "player_id", k=5, candidates=c["in_pool"])
     i = c.index[c["player_id"] == pid]
     if len(i):
         print(f"\n{names[pid]} overall")

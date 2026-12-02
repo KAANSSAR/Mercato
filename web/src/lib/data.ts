@@ -563,6 +563,7 @@ export type Profile = {
   first: number | null;
   last: number | null;
   active: boolean;           // a current top-five player
+  inPool: boolean;           // a regular's season (900+ minutes): can be someone's twin
 };
 export type Twin = Profile & { rank: number; distance: number };
 
@@ -576,6 +577,7 @@ function profile(r: Record<string, unknown>): Profile {
     clubId: num(r.club_id), club: (r.club as string) ?? null, clubLogo: (r.club_logo as string) ?? null,
     age: num(r.age), minutes: Number(r.minutes), metrics,
     seasons: num(m.seasons), first: num(m.first), last: num(m.last), active: Boolean(r.current_top5),
+    inPool: m.pool !== false,
   };
 }
 
@@ -610,14 +612,18 @@ export async function getTwins(id: number, season: number, pool: "all" | "active
   return r.map((x) => ({ ...profile(x), rank: Number(x.rank), distance: Number(x.distance) }));
 }
 
-/** Players with a twin profile, the most valuable first: the Twin Finder's suggestions. */
-export async function twinSuggestions(limit = 8): Promise<PlayerCard[]> {
+/** The most valuable current players, those with a twin profile first: suggestions for
+ *  the Twin Finder and Compare. */
+export async function topCards(limit = 8): Promise<PlayerCard[]> {
   "use cache";
   cacheLife("hours");
   const r = await rows((db) => db`
-    select * from (${CARD(db)}) s
-    where exists (select 1 from player_seasons ps where ps.mercato_id = s.mercato_id)
-    order by s.p50_eur desc nulls last limit ${limit}`);
+    select s.* from (${CARD(db)}) s
+    join players p on p.mercato_id = s.mercato_id and p.current_top5
+    where s.p50_eur is not null
+    order by exists (select 1 from player_seasons ps where ps.mercato_id = s.mercato_id) desc,
+             s.p50_eur desc
+    limit ${limit}`);
   return r.map(card);
 }
 

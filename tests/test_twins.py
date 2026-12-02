@@ -108,3 +108,16 @@ def test_one_season_per_other_player_by_default():
     for _, g in tw.groupby("row"):
         assert owners.loc[g["twin_row"]].is_unique
         assert list(g["rank"]) == list(range(1, len(g) + 1))
+
+
+def test_short_seasons_get_twins_but_are_never_anyones_twin():
+    from mercato.scouting.twins import POOL_MINUTES
+
+    p = _seasons(n_players=6)
+    p.loc[p["player_id"] == 1, "minutes"] = POOL_MINUTES - 100
+    p = standardise(p)
+    assert not p.loc[p["player_id"] == 1, "in_pool"].any()
+    tw = twins_by_line(p, "player_id", k=3, candidates=p["in_pool"])
+    owners = p["player_id"]
+    assert (owners.loc[tw["twin_row"]] != 1).all()
+    assert (owners.loc[tw["row"]] == 1).any()  # he still has twins of his own
