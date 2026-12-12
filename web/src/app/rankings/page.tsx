@@ -116,8 +116,13 @@ function RatingBar({ value, max }: { value: number; max: number }) {
 
 async function Clubs({ sp }: { sp: Awaited<SP> }) {
   const country = CLUB_COUNTRIES.find((c) => c.key === one(sp.country))?.key ?? "all";
-  const { rows, asOf } = await getGfrClubs(country === "all" ? null : country, 100);
+  // 100 at a time; "Show more" adds the next 100 (capped so one page never gets silly)
+  const shown = Math.min(1000, Math.max(100, Math.round(Number(one(sp.show)) / 100) * 100 || 100));
+  const { rows: all, asOf } = await getGfrClubs(country === "all" ? null : country, shown + 1);
+  const more = all.length > shown && shown < 1000;
+  const rows = all.slice(0, shown);
   const max = rows[0]?.rating ?? 100;
+  const base = country === "all" ? "/rankings?board=clubs" : `/rankings?board=clubs&country=${country}`;
   return (
     <>
       <div className="mt-6 flex flex-wrap gap-2">
@@ -154,6 +159,13 @@ async function Clubs({ sp }: { sp: Awaited<SP> }) {
           </tbody>
         </table>
         {!rows.length && <p className="py-6 text-sm text-muted">No club ratings yet.</p>}
+        {more && (
+          <div className="mt-4 flex justify-center">
+            <Link href={`${base}&show=${shown + 100}`} scroll={false} className="chip press px-4 py-2 hover:text-text">
+              Show 100 more
+            </Link>
+          </div>
+        )}
       </section>
     </>
   );
