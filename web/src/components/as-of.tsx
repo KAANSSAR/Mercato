@@ -27,8 +27,8 @@ export function AsOf({ items, className = "" }: { items: AsOfItem[]; className?:
       </p>
       {anyBehind && (
         <p className="mt-1 text-dim">
-          Dates in amber are behind: squads refresh from API-Football club by club each day, and
-          this one hasn&apos;t come round yet, so recent transfers may be missing.
+          Dates in amber are behind: squads refresh from Bzzoiro Sports Data every day, and
+          this one hasn&apos;t been confirmed lately, so a recent transfer may be missing.
         </p>
       )}
     </div>

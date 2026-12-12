@@ -93,6 +93,9 @@ export type Player = PlayerCard & {
   valuedAt: string | null;
   clubSource: string | null;
   inTop5: boolean;
+  availability: string | null;
+  injuryType: string | null;
+  injuryReturn: string | null;
 };
 
 export async function getPlayer(id: number): Promise<Player | null> {
@@ -101,6 +104,7 @@ export async function getPlayer(id: number): Promise<Player | null> {
   const r = await rows((db) => db`
     select p.mercato_id, p.name, p.photo_url, p.position_group, p.sub_position, p.foot,
            p.club_as_of, p.club_source, p.current_top5, m.run_at,
+           p.availability, p.injury_type, p.injury_return,
            p.height_cm, p.contract_until, date_part('year', age(p.birth_date))::int as age,
            c.id as club_id, c.name as club, c.logo_url as club_logo, c.tm_competition,
            c.colour_primary as c1, c.colour_secondary as c2,
@@ -129,7 +133,87 @@ export async function getPlayer(id: number): Promise<Player | null> {
     components: (x.components as Record<string, number | number[] | null>) ?? {},
     tmAsOf: iso(x.tm_as_of), modelVersion: x.version ?? null,
     valuedAt: iso(x.run_at), clubSource: x.club_source ?? null, inTop5: Boolean(x.current_top5),
+    availability: x.availability ?? null, injuryType: x.injury_type || null,
+    injuryReturn: iso(x.injury_return),
   };
+}
+
+// ---------------------------------------------------------------- match data (BSD)
+
+export type MatchRow = {
+  eventId: number; date: string; home: boolean; league: string;
+  opponent: string | null; opponentId: number | null; opponentLogo: string | null;
+  scored: number | null; conceded: number | null;
+  minutes: number; rating: number | null; goals: number; assists: number;
+  xg: number | null; xa: number | null; shots: number; keyPasses: number;
+};
+
+export type Shot = {
+  eventId: number; date: string; minute: number | null; opponent: string | null;
+  x: number; y: number; xg: number | null; xgot: number | null;
+  result: string | null; situation: string | null; body: string | null;
+};
+
+/** Seasons (start years) we hold match data for, newest first. */
+export async function getMatchSeasons(id: number): Promise<number[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select distinct e.season from bsd_player_match b join bsd_events e using (bsd_event_id)
+    where b.mercato_id = ${id} order by e.season desc`);
+  return r.map((x) => Number(x.season));
+}
+
+/** His matches in one season, newest first. xG counts as 0 in a match with an xG feed
+ * where he had no shot (BSD leaves it empty then). */
+export async function getMatchLog(id: number, season: number): Promise<MatchRow[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select e.bsd_event_id, e.kickoff, e.league, e.home_goals, e.away_goals, e.home_xg,
+           (b.bsd_team_id = e.home_bsd_id) as home,
+           o.id as opp_id, o.name as opp, o.logo_url as opp_logo,
+           b.minutes, b.rating, b.goals, b.assists, b.xg, b.xa, b.shots, b.key_passes
+    from bsd_player_match b
+    join bsd_events e using (bsd_event_id)
+    left join clubs o on o.bsd_team_id =
+      case when b.bsd_team_id = e.home_bsd_id then e.away_bsd_id else e.home_bsd_id end
+    where b.mercato_id = ${id} and e.season = ${season} and coalesce(b.minutes, 0) > 0
+    order by e.kickoff desc`);
+  return r.map((x) => {
+    const hasXg = x.home_xg != null;
+    return {
+      eventId: Number(x.bsd_event_id), date: iso(x.kickoff)!, home: Boolean(x.home), league: x.league,
+      opponent: x.opp ?? null, opponentId: num(x.opp_id), opponentLogo: x.opp_logo ?? null,
+      scored: num(x.home ? x.home_goals : x.away_goals), conceded: num(x.home ? x.away_goals : x.home_goals),
+      minutes: Number(x.minutes ?? 0), rating: num(x.rating), goals: Number(x.goals ?? 0),
+      assists: Number(x.assists ?? 0),
+      xg: x.xg != null ? Number(x.xg) : hasXg ? 0 : null,
+      xa: x.xa != null ? Number(x.xa) : hasXg ? 0 : null,
+      shots: Number(x.shots ?? 0), keyPasses: Number(x.key_passes ?? 0),
+    };
+  });
+}
+
+/** Every shot he took in one season. BSD's x is the distance from the goal he attacked
+ * and y the position across the pitch, both 0 to 100. */
+export async function getShots(id: number, season: number): Promise<Shot[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select s.bsd_event_id, e.kickoff, s.minute, s.x, s.y, s.xg, s.xgot, s.result, s.situation, s.body,
+           o.name as opp
+    from bsd_shots s
+    join bsd_events e using (bsd_event_id)
+    left join clubs o on o.bsd_team_id = case when s.home then e.away_bsd_id else e.home_bsd_id end
+    where s.mercato_id = ${id} and e.season = ${season} and s.x is not null
+      and coalesce(s.situation, '') <> 'shootout'
+    order by e.kickoff, s.idx`);
+  return r.map((x) => ({
+    eventId: Number(x.bsd_event_id), date: iso(x.kickoff)!, minute: num(x.minute), opponent: x.opp ?? null,
+    x: Number(x.x), y: Number(x.y), xg: num(x.xg), xgot: num(x.xgot),
+    result: x.result ?? null, situation: x.situation ?? null, body: x.body ?? null,
+  }));
 }
 
 export async function getTmHistory(id: number): Promise<{ date: string; value: number }[]> {

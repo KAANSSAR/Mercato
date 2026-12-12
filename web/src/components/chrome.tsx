@@ -47,7 +47,7 @@ export function Footer() {
           Fair values for every player in Europe&apos;s top five leagues. Built by Kanishka Sarkar.
         </p>
         <p className="sm:text-right">
-          Images: API-Football. League and club ratings: Global Football Rankings.
+          Images: API-Football. Match data: Bzzoiro Sports Data. League and club ratings: Global Football Rankings.
           <br />
           Market values for comparison: Transfermarkt. Ask to remove an image any time.
         </p>

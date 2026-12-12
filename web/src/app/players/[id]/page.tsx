@@ -10,7 +10,8 @@ import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { Gap } from "@/components/lists";
 import { Crest, Flag, PlayerPhoto } from "@/components/media";
 import { chartColour } from "@/lib/colour";
-import { getPlayer, getTmHistory } from "@/lib/data";
+import { getMatchLog, getMatchSeasons, getPlayer, getShots, getTmHistory } from "@/lib/data";
+import { MatchCentre } from "@/components/match-centre";
 import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate } from "@/lib/format";
 
 // the most valuable players are built ahead; everyone else on first visit, then cached
@@ -27,12 +28,13 @@ export async function generateMetadata(props: PageProps<"/players/[id]">): Promi
 export default function PlayerPage(props: PageProps<"/players/[id]">) {
   return (
     <Suspense fallback={<Loader label="Loading player" />}>
-      <PlayerView params={props.params} />
+      <PlayerView params={props.params} searchParams={props.searchParams} />
     </Suspense>
   );
 }
 
-async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
+async function PlayerView({ params, searchParams }:
+    { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
   const pid = Number(id);
   if (!Number.isInteger(pid)) notFound();
@@ -73,6 +75,14 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
                   </Link>
                 )}
               </div>
+              {p.inTop5 && p.availability && p.availability !== "available" && (
+                <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-down/40 bg-down/10 px-3 py-1 text-xs text-down">
+                  <span className="h-1.5 w-1.5 rounded-full bg-down" />
+                  {p.availability[0].toUpperCase() + p.availability.slice(1)}
+                  {p.injuryType && <span className="text-muted">{p.injuryType}</span>}
+                  {p.injuryReturn && <span className="text-muted">· back around {shortDate(p.injuryReturn)}</span>}
+                </p>
+              )}
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link href={`/twins?player=${p.id}`} className="chip">Find his twin</Link>
                 <Link href={`/compare?a=${p.id}`} className="chip">Compare</Link>
@@ -122,6 +132,10 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
             </div>
           ))}
         </section>
+
+        <Suspense fallback={<div className="card mt-6 h-64 animate-pulse" />}>
+          <Matches id={pid} searchParams={searchParams} />
+        </Suspense>
 
         {/* how he plays, and where he's heading */}
         <section className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -173,6 +187,23 @@ async function PlayerView({ params }: { params: Promise<{ id: string }> }) {
           individual player&apos;s value. <Link href="/#method" className="underline">How it works</Link>.
         </p>
       </div>
+    </div>
+  );
+}
+
+/** The match centre: shown once we hold match data for him. */
+async function Matches({ id, searchParams }: {
+  id: number; searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const seasons = await getMatchSeasons(id);
+  if (!seasons.length) return null;
+  const want = Number((await searchParams).season);
+  const season = seasons.includes(want) ? want : seasons[0];
+  const [log, shots] = await Promise.all([getMatchLog(id, season), getShots(id, season)]);
+  if (!log.length) return null;
+  return (
+    <div id="matches" className="scroll-mt-24">
+      <MatchCentre log={log} shots={shots} season={season} seasons={seasons} playerId={id} />
     </div>
   );
 }

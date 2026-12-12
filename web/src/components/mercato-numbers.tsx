@@ -56,7 +56,7 @@ export async function MercatoNumbers() {
           <h3 className="mt-1 text-lg font-semibold">How these numbers stay current</h3>
           <ul className="mt-4 space-y-3 text-sm">
             {[
-              ["Daily", "Squads", "Current squads from API-Football, so every club is refreshed at least weekly."],
+              ["Daily", "Squads", "Current squads, injuries and match stats from Bzzoiro Sports Data."],
               ["Daily", "Club and league strength", "Global Football Rankings and the FIFA ranking, scraped each morning."],
               ["Weekly", "Model", "Refit on the latest data: a new run, new values, a new point on the chart."],
               ["Weekly", "Track record", "Re-tested; a season joins once a full year has played out after it."],
