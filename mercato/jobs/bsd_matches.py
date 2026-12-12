@@ -7,10 +7,10 @@ matches are a handful. Players link through id_map.bsd_player_id (jobs/bsd_squad
 
     uv run python -m mercato.jobs.bsd_matches                     # this season, new matches
     uv run python -m mercato.jobs.bsd_matches --seasons 2024 2025  # backfill
-    uv run python -m mercato.jobs.bsd_matches --backfill           # every past season, newest first
+    uv run python -m mercato.jobs.bsd_matches --seasons 2018 --no-shots  # player stats only
 
-Older seasons carry player stats but no shot feed, so once the first matches of a season
-come back without shots, the rest of that season skips the shots request (half the cost).
+Past seasons are pulled player stats first (what the model needs, 1 request a match) and
+their shots later, by backfill_shots, once everything essential is in (jobs/bsd_daily.py).
 """
 
 import argparse
@@ -20,8 +20,7 @@ from psycopg.types.json import Jsonb
 from mercato.config import CURRENT_SEASON
 from mercato.sources.bsd import Bsd, BudgetExceeded, league_seasons, top5_leagues
 
-NO_SHOT_RUN = 15  # this many matches without a shot feed and the season has none
-FIRST_BACKFILL = 2014
+NO_SHOT_RUN = 15  # this many matches in a row without a shot feed: the season has none
 
 
 def num(v):
@@ -44,14 +43,16 @@ def point(v) -> tuple[float | None, float | None]:
     return None, None
 
 
+def side_xg(stats: dict, side: str) -> float | None:
+    return num((((stats.get("stats") or {}).get(side) or {}).get("xg") or {}).get("actual"))
+
+
 def event_row(e: dict, league: str, season: int, clubs: dict[int, int], stats: dict) -> dict:
-    side = (stats.get("stats") or {})
-    xg = lambda s: num(((side.get(s) or {}).get("xg") or {}).get("actual"))
     return {"bsd_event_id": e["id"], "league": league, "season": season, "kickoff": e["event_date"],
             "home_bsd_id": e.get("home_team_id"), "away_bsd_id": e.get("away_team_id"),
             "home_club_id": clubs.get(e.get("home_team_id")), "away_club_id": clubs.get(e.get("away_team_id")),
             "home_goals": e.get("home_score"), "away_goals": e.get("away_score"),
-            "home_xg": xg("home"), "away_xg": xg("away"), "xg_estimated": stats.get("xg_estimated")}
+            "home_xg": side_xg(stats, "home"), "away_xg": side_xg(stats, "away"), "xg_estimated": stats.get("xg_estimated")}
 
 
 def player_rows(event_id: int, rows: list[dict], players: dict[int, int], clubs: dict[int, int]) -> list[dict]:
@@ -84,7 +85,8 @@ def shot_rows(event_id: int, shots: list[dict], players: dict[int, int]) -> list
     return out
 
 
-def run(conn, api: Bsd, seasons: list[int], leagues_wanted: list[str] | None = None) -> dict:
+def run(conn, api: Bsd, seasons: list[int], leagues_wanted: list[str] | None = None,
+        shots: bool = True) -> dict:
     from mercato.db import upsert
 
     with conn.cursor() as cur:
@@ -107,12 +109,11 @@ def run(conn, api: Bsd, seasons: list[int], leagues_wanted: list[str] | None = N
                     continue
                 todo = [e for e in api.pages("events/", league_id=league_id, season_id=season_id,
                                              status="finished") if e["id"] not in done]
-                no_shots = 0  # matches in a row with no shot feed
                 for e in sorted(todo, key=lambda e: e["event_date"]):
                     ps = api.get(f"events/{e['id']}/player-stats/")
-                    st = api.get(f"events/{e['id']}/stats/") if no_shots < NO_SHOT_RUN else {}
-                    no_shots = no_shots + 1 if not st.get("shotmap") else 0
-                    upsert(conn, "bsd_events", [event_row(e, code, season, clubs, st)], ["bsd_event_id"],
+                    st = api.get(f"events/{e['id']}/stats/") if shots else {}
+                    upsert(conn, "bsd_events", [{**event_row(e, code, season, clubs, st), "shots_pulled": shots}],
+                           ["bsd_event_id"],
                            update=["home_goals", "away_goals", "home_xg", "away_xg", "xg_estimated",
                                    "home_club_id", "away_club_id"])
                     pr = player_rows(e["id"], ps.get("player_stats") or [], players, clubs)
@@ -138,20 +139,58 @@ def run(conn, api: Bsd, seasons: list[int], leagues_wanted: list[str] | None = N
             "stopped": stopped}
 
 
+def backfill_shots(conn, api: Bsd) -> dict:
+    """Shots for matches pulled without them, newest first. A league season whose first
+    matches have no shot feed has none at all, so the rest of it is marked done unasked."""
+    from mercato.db import upsert
+
+    with conn.cursor() as cur:
+        cur.execute("select bsd_player_id, mercato_id from id_map where bsd_player_id is not null")
+        players = dict(cur.fetchall())
+        cur.execute("""select bsd_event_id, league, season from bsd_events where not shots_pulled
+                       order by season desc, league, kickoff""")
+        todo = cur.fetchall()
+    pulled, empty_run, dead, stopped = 0, {}, set(), None
+    try:
+        for eid, league, season in todo:
+            key = (league, season)
+            if key in dead:
+                continue
+            st = api.get(f"events/{eid}/stats/")
+            shots = st.get("shotmap") or []
+            empty_run[key] = 0 if shots else empty_run.get(key, 0) + 1
+            sr = shot_rows(eid, shots, players)
+            upsert(conn, "bsd_shots", sr, ["bsd_event_id", "idx"],
+                   update=[c for c in (sr[0] if sr else {}) if c not in ("bsd_event_id", "idx")])
+            with conn.cursor() as cur:
+                cur.execute("""update bsd_events set shots_pulled = true, home_xg = coalesce(%s, home_xg),
+                               away_xg = coalesce(%s, away_xg), xg_estimated = coalesce(%s, xg_estimated)
+                               where bsd_event_id = %s""",
+                            (side_xg(st, "home"), side_xg(st, "away"), st.get("xg_estimated"), eid))
+                if empty_run[key] >= NO_SHOT_RUN:
+                    dead.add(key)
+                    cur.execute("update bsd_events set shots_pulled = true where league = %s and season = %s",
+                                key)
+            conn.commit()
+            pulled += 1
+    except BudgetExceeded as e:
+        stopped = str(e)
+    return {"shots_matches": pulled, "seasons_without_shots": sorted(dead), "requests": api.requests_made,
+            "stopped": stopped}
+
+
 if __name__ == "__main__":
     from mercato.db import connect, job_run
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--seasons", type=int, nargs="+", default=[CURRENT_SEASON])
-    ap.add_argument("--backfill", action="store_true",
-                    help=f"this season, then every past one back to {FIRST_BACKFILL}, newest first")
+    ap.add_argument("--no-shots", action="store_true", help="player stats only (1 request a match)")
     ap.add_argument("--leagues", nargs="+", help="GB1 ES1 IT1 L1 FR1 (default all)")
     ap.add_argument("--budget", type=int, default=6000, help="most requests this run")
     args = ap.parse_args()
     api = Bsd(budget=args.budget)
     with connect() as conn, job_run(conn, "bsd_matches") as stats:
-        seasons = list(range(CURRENT_SEASON, FIRST_BACKFILL - 1, -1)) if args.backfill else args.seasons
-        result = run(conn, api, seasons, args.leagues)
+        result = run(conn, api, args.seasons, args.leagues, shots=not args.no_shots)
         stats["requests"] = api.requests_made
         stats["rows_written"] = result["rows_written"]
     print(result)

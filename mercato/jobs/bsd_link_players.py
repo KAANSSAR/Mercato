@@ -15,10 +15,13 @@ from mercato.jobs.bsd_squads import best_match, date
 from mercato.sources.bsd import Bsd, BudgetExceeded
 
 
-def run(conn, api: Bsd) -> dict:
+def run(conn, api: Bsd, season: int | None = None) -> dict:
+    """season: only players who played in that season (the daily job goes season by season)."""
     with conn.cursor() as cur:
-        cur.execute("""select bsd_player_id, sum(coalesce(minutes, 0)) m from bsd_player_match
-                       where mercato_id is null group by 1 order by m desc""")
+        cur.execute("""select b.bsd_player_id, sum(coalesce(b.minutes, 0)) m from bsd_player_match b
+                       join bsd_events e using (bsd_event_id)
+                       where b.mercato_id is null and (%(s)s::int is null or e.season = %(s)s)
+                       group by 1 order by m desc""", {"s": season})
         todo = [r[0] for r in cur.fetchall()]
         cur.execute("select bsd_player_id from bsd_unlinked")
         tried = {r[0] for r in cur.fetchall()}

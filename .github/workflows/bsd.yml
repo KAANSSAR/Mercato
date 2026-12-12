@@ -1,9 +1,9 @@
 name: bsd
 
-# Daily, inside the free plan's 7,500 requests: squads (moves, injuries, ~110 requests),
-# new matches this season, then the backfill of past seasons back to 2014/15 (newest first,
-# up to the run budget, so it fills in over about a week and then costs next to nothing),
-# then looking up past players to link them to ours.
+# Daily, inside the free plan's 7,500 requests, most important first (jobs/bsd_daily.py):
+# squads and injuries, this season's matches, then past seasons back to 2014/15 newest first
+# (player stats and player links, what the model needs), and last, past seasons' shots.
+# The backfill finishes in about 5 days; after that a run costs a few hundred requests.
 on:
   schedule:
     - cron: "23 4 * * *"  # 04:23 UTC daily, after the European evening matches
@@ -17,15 +17,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
-      - run: uv run python -m mercato.jobs.bsd_squads
-        env:
-          BZZOIRO_KEY: ${{ secrets.BZZOIRO_KEY }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - run: uv run python -m mercato.jobs.bsd_matches --backfill --budget 5500
-        env:
-          BZZOIRO_KEY: ${{ secrets.BZZOIRO_KEY }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - run: uv run python -m mercato.jobs.bsd_link_players --budget 1500
+      - run: uv run python -m mercato.jobs.bsd_daily
         env:
           BZZOIRO_KEY: ${{ secrets.BZZOIRO_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
