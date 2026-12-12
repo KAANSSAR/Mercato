@@ -5,6 +5,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     api_football_key: str = ""
+    # Bzzoiro Sports Data (sports.bzzoiro.com): free, 7,500 requests a day
+    bzzoiro_key: str = ""
     database_url: str = ""
     daily_request_budget: int = 95
     # Seconds between API calls. Free plan: 10 a minute, so 6.1. Pro allows far more,

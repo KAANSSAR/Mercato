@@ -4,8 +4,9 @@ name: squads
 # reach the site (the Transfermarkt dataset stopped updating on 6 July 2026). Up to 90
 # requests a run; every club comes round about once a week.
 on:
-  schedule:
-    - cron: "17 2 * * *"  # 02:17 UTC daily, after the quota resets at midnight UTC
+  # API-Football account suspended (shared GitHub IPs); jobs/bsd_squads.py replaces this.
+  # schedule:
+  #   - cron: "17 2 * * *"  # 02:17 UTC daily, after the quota resets at midnight UTC
   workflow_dispatch:
 
 jobs:

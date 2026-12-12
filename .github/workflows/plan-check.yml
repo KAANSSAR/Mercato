@@ -3,8 +3,9 @@ name: plan-check
 # Daily check of the API-Football plan. /status is free, so this costs no quota.
 # Fails (and GitHub emails you) when live updates switch off.
 on:
-  schedule:
-    - cron: "17 0 * * *"  # 00:17 UTC, just after the daily quota reset
+  # API-Football account suspended (shared GitHub IPs); jobs/bsd_squads.py replaces this.
+  # schedule:
+  #   - cron: "17 0 * * *"  # 00:17 UTC, just after the daily quota reset
   workflow_dispatch:
 
 jobs:
