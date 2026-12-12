@@ -21,6 +21,19 @@ club, bench included, so every good player sat at 97 to 100 and the top couldn't
 apart. Components are combined with weights per line; the combined score is ranked
 against regulars in his position for the 0 to 100 rating shown on the site.
 
+v3 adds match stats from Bzzoiro Sports Data (model.bsd_features), so defenders and keepers
+are finally judged on their own actions rather than mostly on their team:
+
+- output also counts expected goals and assists, so finishing luck matters less (the
+  blend follows how much of his window has an xG feed)
+- creation: key passes, big chances created and progressive carries per 90
+- defending: tackles won, interceptions, recoveries, aerial duels won and clearances per 90
+- goalkeeping: goals prevented per 90 (shots faced against what an average keeper concedes)
+- expert (the "with expert ratings" variant only): BSD's overall player rating
+
+A part with no data for a player (no BSD match stats yet, or an older season) drops out
+and his other parts share its weight, so nobody is marked down for a gap in the data.
+
 Fixed, published weights rather than fitted ones, so the rating means the same thing on
 every page and can't quietly learn the market's habits.
 """
@@ -33,8 +46,10 @@ import pandas as pd
 from mercato.features.elo import EloParams
 from mercato.model.features import GROUP_LINE, GROUPS, RECENCY, YEARS
 
-COMPONENTS = ["output", "impact", "defence", "minutes", "opposition", "team_level"]
-WEIGHTS = {
+COMPONENTS = ["output", "creation", "impact", "defence", "defending", "goalkeeping", "minutes",
+              "opposition", "team_level", "expert"]
+# v2.8, kept for comparison (model.compare): Transfermarkt appearances and Elo only
+WEIGHTS_V28 = {
     "ATT": {"output": 0.40, "impact": 0.10, "defence": 0.00, "minutes": 0.20,
             "opposition": 0.15, "team_level": 0.15},
     "MID": {"output": 0.25, "impact": 0.15, "defence": 0.05, "minutes": 0.20,
@@ -44,6 +59,21 @@ WEIGHTS = {
     "GK": {"output": 0.00, "impact": 0.10, "defence": 0.35, "minutes": 0.20,
            "opposition": 0.10, "team_level": 0.25},
 }
+# v3: each line's own actions take weight from team level, the stand-in until now
+WEIGHTS = {
+    "ATT": {"output": 0.35, "creation": 0.10, "impact": 0.10, "minutes": 0.20,
+            "opposition": 0.15, "team_level": 0.10},
+    "MID": {"output": 0.20, "creation": 0.15, "impact": 0.10, "defence": 0.05,
+            "defending": 0.10, "minutes": 0.20, "opposition": 0.10, "team_level": 0.10},
+    "DEF": {"output": 0.05, "creation": 0.05, "impact": 0.10, "defence": 0.15,
+            "defending": 0.20, "minutes": 0.20, "opposition": 0.10, "team_level": 0.15},
+    "GK": {"impact": 0.05, "defence": 0.20, "goalkeeping": 0.25, "minutes": 0.20,
+           "opposition": 0.10, "team_level": 0.20},
+}
+EXPERT_SHARE = 0.20  # with expert ratings: BSD's rating takes this share, the rest scale down
+WEIGHTS_EXPERT = {ln: {**{c: x * (1 - EXPERT_SHARE) for c, x in w.items()}, "expert": EXPERT_SHARE}
+                  for ln, w in WEIGHTS.items()}
+XG_BLEND = 0.5  # with a full xG window, output is half goals and assists, half xG and xA
 # goals and assists in the output component, by line
 OUTPUT_MIX = {"ATT": (1.0, 0.75), "MID": (1.0, 1.0), "DEF": (1.0, 1.0), "GK": (0.0, 0.0)}
 # Impact and defence are team results in his games: shared with ten teammates, so they
@@ -59,6 +89,9 @@ K_LEVEL = 5.0   # shrinkage for opposition and team level, in full games
 ELO_PRIOR = 1500.0
 Z_CAP = 4.0     # a component can lift a player at most four spreads above typical
 REF_MINUTES = 900  # the yardstick is regulars: players with this many minutes in a season
+
+
+GAME_PARTS = ("impact", "defence", "opposition", "team_level")
 
 
 def team_games(team_elo: pd.DataFrame, hfa: float = EloParams().hfa,
@@ -108,7 +141,7 @@ def game_features(rows: pd.DataFrame, apps: pd.DataFrame, tg: pd.DataFrame,
         k = ((t - d[lo:hi]) // year).astype(int).clip(0, YEARS - 1)
         w = np.asarray(recency)[k] * mins[s + lo:s + hi]
         out[i, 0] = w.sum()
-        for j, c in enumerate(COMPONENTS[1:3] + COMPONENTS[4:], start=1):
+        for j, c in enumerate(GAME_PARTS, start=1):
             out[i, j] = (w * cols[c][s + lo:s + hi]).sum()
     n = out[:, 0]
     return pd.DataFrame({
@@ -121,12 +154,28 @@ def game_features(rows: pd.DataFrame, apps: pd.DataFrame, tg: pd.DataFrame,
 
 
 def components(f: pd.DataFrame) -> pd.DataFrame:
-    """Raw component values (higher is better) next to the game features."""
+    """Raw component values (higher is better) next to the game features. Parts without
+    data are NaN and drop out of the score."""
     f = f.copy()
     line = f["group"].map(GROUP_LINE)
     g = line.map(lambda ln: OUTPUT_MIX[ln][0])
     a = line.map(lambda ln: OUTPUT_MIX[ln][1])
     f["output"] = g * f["g90"] + a * f["a90"]
+    nan = pd.Series(np.nan, index=f.index)
+    col = lambda c: f.get(c, nan)
+    if "xg90" in f:
+        # how much of his window has an xG feed, against all his weighted minutes
+        mins = sum(RECENCY[k] * f[f"minutes_y{k}"] for k in range(YEARS)) if "minutes_y0" in f \
+            else col("bsd_minutes_w")
+        cover = (col("xg_minutes_w") / mins.where(mins > 0)).clip(0, 1).fillna(0)
+        x_out = g * col("xg90") + a * col("xa90")
+        blend = (XG_BLEND * cover).where(x_out.notna(), 0)
+        f["output"] = (1 - blend) * f["output"] + blend * x_out.fillna(0)
+    f["creation"] = col("key_passes90") + 3 * col("big_chances90") + 0.2 * col("prog_carries90")
+    f["defending"] = (col("tackles_won90") + col("interceptions90") + 0.5 * col("recoveries90")
+                      + 0.5 * col("aerials_won90") + 0.3 * col("clearances90"))
+    f["goalkeeping"] = col("goals_prevented90").where(f["group"] == "GK")
+    f["expert"] = col("expert_raw")
     f["minutes"] = 0.5 * f["share_best"] + 0.5 * f["share_1y"]
     return f
 
@@ -153,10 +202,10 @@ def _centre_scale(x: np.ndarray) -> tuple[float, float]:
 def _scores(f: pd.DataFrame, comp_ref: dict, weights: dict) -> pd.DataFrame:
     z = pd.DataFrame(index=f.index)
     for c in COMPONENTS:
-        vals = np.zeros(len(f))
+        vals = np.full(len(f), np.nan)
         for grp in GROUPS:
             m = (f["group"] == grp).to_numpy()
-            if m.any() and grp in comp_ref[c]:
+            if m.any() and grp in comp_ref.get(c, {}) and c in f:
                 med, mad = comp_ref[c][grp]
                 cap = TEAM_Z_CAP if c in TEAM_SHARED else Z_CAP
                 vals[m] = np.clip((f.loc[m, c].to_numpy(float) - med) / mad, -cap, cap)
@@ -165,7 +214,18 @@ def _scores(f: pd.DataFrame, comp_ref: dict, weights: dict) -> pd.DataFrame:
     score = np.zeros(len(f))
     for ln, w in weights.items():
         m = (line == ln).to_numpy()
-        score[m] = sum(w[c] * z.loc[m, f"z_{c}"].to_numpy() for c in COMPONENTS)
+        if not m.any():
+            continue
+        num, den = np.zeros(m.sum()), np.zeros(m.sum())
+        for c, wc in w.items():
+            if wc <= 0:
+                continue
+            zc = z.loc[m, f"z_{c}"].to_numpy()
+            ok = ~np.isnan(zc)
+            num += np.where(ok, wc * np.nan_to_num(zc), 0)
+            den += np.where(ok, wc, 0)
+        # a part with no data drops out and the others share its weight
+        score[m] = np.divide(num, den, out=np.zeros(m.sum()), where=den > 0)
     z["score"] = score
     return z
 
@@ -184,12 +244,15 @@ def rate(f: pd.DataFrame, ref: dict | None = None,
         comp_ref = {}
         for c in COMPONENTS:
             comp_ref[c] = {}
+            vals = pool[c].to_numpy(float)
             for g in GROUPS:
-                if not (pool["group"] == g).any():
+                gx = vals[(pool["group"] == g).to_numpy()]
+                gx = gx[~np.isnan(gx)]
+                if len(gx) < 10:  # too few with this part to set a yardstick
                     continue
-                med, mad = _centre_scale(pool.loc[pool["group"] == g, c].to_numpy(float))
-                _, line_mad = _centre_scale(
-                    pool.loc[line == GROUP_LINE[g], c].to_numpy(float))
+                lx = vals[(line == GROUP_LINE[g]).to_numpy()]
+                med, mad = _centre_scale(gx)
+                _, line_mad = _centre_scale(lx[~np.isnan(lx)])
                 comp_ref[c][g] = (med, max(mad, LINE_FLOOR * line_mad))
         z = _scores(pool, comp_ref, weights)
         score_ref = {g: np.sort(z.loc[(pool["group"] == g).to_numpy(), "score"].to_numpy())

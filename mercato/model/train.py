@@ -78,6 +78,8 @@ class Data:
     apps: pd.DataFrame
     team_elo: pd.DataFrame
     valuations: pd.DataFrame | None = None  # Transfermarkt value history, for the backtest
+    bsd: pd.DataFrame | None = None     # BSD match stats per player per match (model v3)
+    expert: pd.DataFrame | None = None  # BSD overall ratings, today's (expert variant)
     _prepared: tuple | None = None
 
     _money: pd.DataFrame | None = None
@@ -103,9 +105,28 @@ def load(data_dir: Path = DATA_DIR) -> Data:
         valuations = read("player_valuations", data_dir)
     except FileNotFoundError:
         valuations = None
+    bsd, expert = load_bsd_tables()
     return Data(players=read("players", data_dir), clubs=clubs,
                 transfers=read("transfers", data_dir), apps=read("appearances", data_dir),
-                team_elo=team_elo, valuations=valuations)
+                team_elo=team_elo, valuations=valuations, bsd=bsd, expert=expert)
+
+
+def load_bsd_tables() -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+    """BSD match stats and expert ratings from the database, when there is one. Without a
+    database (tests, a laptop with no DATABASE_URL) the model runs on Transfermarkt alone."""
+    from mercato.config import settings
+
+    if not settings.database_url:
+        return None, None
+    from mercato.db import connect
+    from mercato.model.bsd_features import load_bsd, load_expert
+
+    try:
+        with connect() as conn:
+            return load_bsd(conn), load_expert(conn)
+    except Exception as e:  # noqa: BLE001  (tables not created yet, database down)
+        print(f"BSD data unavailable, valuing on Transfermarkt alone: {e!r}"[:300])
+        return None, None
 
 
 def _player_info(d: Data) -> pd.DataFrame:

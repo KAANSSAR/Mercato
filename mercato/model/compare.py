@@ -1,6 +1,6 @@
 """Compare model versions side by side on the same data.
 
-    uv run python -m mercato.model.compare              # v1.5 against the v2 variants
+    uv run python -m mercato.model.compare              # v1.5 against v2.8 and v3 variants
     uv run python -m mercato.model.compare --backtest   # plus the Transfermarkt backtest
 
 For each: rank agreement with Transfermarkt, the typical gap, the share of regulars more
@@ -13,7 +13,7 @@ import json
 import pandas as pd
 
 from mercato.model import value as v2
-from mercato.model.rating import WEIGHTS
+from mercato.model.rating import WEIGHTS, WEIGHTS_EXPERT, WEIGHTS_V28
 from mercato.model.train import current_features, current_rows, fit, load, value_current
 from mercato.model.train import prepare as prepare_v1
 
@@ -34,9 +34,18 @@ def without(component: str) -> dict:
     return out
 
 
+NAMED_WEIGHTS = {"expert": WEIGHTS_EXPERT, "v2.8": WEIGHTS_V28}
+
+
+def named(kw: dict) -> dict:
+    return {**kw, "weights": NAMED_WEIGHTS[kw["weights"]]} if "weights" in kw else kw
+
+
 V2_VARIANTS = {
-    "v2.8": {},
-    "v2.8 fee prefs": {"prefs": "fees"},
+    "v3.0": {},
+    "v3.0 expert": {"weights": "expert"},
+    "v2.8 weights": {"weights": "v2.8"},
+    "v3.0 fee prefs": {"prefs": "fees"},
 }
 
 
@@ -65,7 +74,7 @@ def main():
     print("league factors:", prep["league_factors"])
     for name, kw in V2_VARIANTS.items():
         print(f"training {name} ...", flush=True)
-        r = v2.fit(prep, verbose=False, **kw)
+        r = v2.fit(prep, verbose=False, **named(kw))
         values[name] = r["values"]
         if kw.get("method", "projection") == "projection":
             print("  ", {k: r["metrics"][k] for k in ("beta", "delta", "repl", "prefs_rank_corr",
@@ -80,7 +89,7 @@ def main():
                             for ln, x in c["by_line"].items()}}
         by_name = unique_names(v).reindex(REFERENCE)
         refs[name] = by_name["p50"].map(eur)
-        if name == "v2.8":
+        if name == "v3.0":
             ratings = by_name[["rating", "age"]].round(1)
     refs["TM value"] = by_name["tm_value"].map(eur)
     refs["rating"], refs["age"] = ratings["rating"], ratings["age"]
@@ -96,7 +105,7 @@ def main():
         bprep = v2.prepare(d, rows, t0)
         for name, kw in V2_VARIANTS.items():
             print(f"\nbacktest {name}:")
-            print(json.dumps(v2.backtest(d, names=names, prep=bprep, **kw), indent=2,
+            print(json.dumps(v2.backtest(d, names=names, prep=bprep, **named(kw)), indent=2,
                              ensure_ascii=False))
 
 

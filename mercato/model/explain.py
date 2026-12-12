@@ -49,8 +49,9 @@ def main(names: list[str]):
         for c in COMPONENTS:
             med, mad = ref[c].get(r["group"], (np.nan, np.nan))
             z = r[f"z_{c}"]
-            print(f"  {c:<11} {r[c]:>7.3g} {med:>9.3g} {mad:>8.3g} {z:>+6.2f} {w[c]:>8.2f} "
-                  f"{w[c] * z:>+5.2f}")
+            wc = w.get(c, 0.0)
+            print(f"  {c:<11} {r[c]:>7.3g} {med:>9.3g} {mad:>8.3g} {z:>+6.2f} {wc:>8.2f} "
+                  f"{wc * np.nan_to_num(z):>+5.2f}")
         path = paths[pool.index.get_loc(i)]
         print("  projected score by season: "
               + ", ".join("-" if np.isnan(x) else f"{x:+.2f}" for x in path[:10]))

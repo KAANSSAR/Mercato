@@ -40,6 +40,7 @@ import pandas as pd
 import xgboost as xgb
 from scipy.stats import norm, spearmanr
 
+from mercato.model.bsd_features import window_features
 from mercato.model.features import GROUP_LINE, RECENCY, finish, raw_features
 from mercato.model.fee_index import build_index, deflate, season_of
 from mercato.model.leagues import apply_league_factors, league_factors
@@ -53,7 +54,14 @@ from mercato.model.projection import (
     season_terms,
     snapshot_rows,
 )
-from mercato.model.rating import COMPONENTS, _pct, game_features, rate, team_games
+from mercato.model.rating import (
+    COMPONENTS,
+    WEIGHTS_EXPERT,
+    _pct,
+    game_features,
+    rate,
+    team_games,
+)
 from mercato.model.train import (
     MODEL_DIR,
     Data,
@@ -68,7 +76,8 @@ from mercato.model.train import (
 )
 from mercato.sources.tm_datasets import TOP5
 
-VERSION = "v2.8"
+VERSION = "v3.0"
+VARIANTS = {"pure": None, "expert": "expert"}  # with expert ratings: model.rating.WEIGHTS_EXPERT
 CURVE_PARAMS = {"max_depth": 3, "learning_rate": 0.03, "min_child_weight": 20,
                 "subsample": 0.8, "colsample_bytree": 1.0, "reg_lambda": 5.0,
                 "tree_method": "hist"}
@@ -100,6 +109,9 @@ def base_features(d: Data, rows: pd.DataFrame, gm: dict | None = None,
     if tuple(recency) == ONE_SEASON:
         f["share_best"] = f["share_1y"]
     f = pd.concat([f, game_features(f, apps, _team_games(d), recency)], axis=1)
+    if getattr(d, "bsd", None) is not None and len(d.bsd):
+        b, gm["_bsd"] = window_features(f, d.bsd, gm.get("_bsd"), recency)
+        f = pd.concat([f, b], axis=1)
     return f, gm
 
 
@@ -144,6 +156,7 @@ def prepare(d: Data, pool_rows: pd.DataFrame, cutoff=None, min_test_moves: int =
     """Features for the pool being valued (also the rating's reference), for every paid
     move before the cutoff and, for the projection, for yearly snapshots of top-5
     regulars. Computed once, shared by variants."""
+    cutoff_given = cutoff
     cutoff = pd.Timestamp(cutoff if cutoff is not None else pool_rows["as_of"].max())
     lf = {}
     if league_factors_on:
@@ -151,6 +164,11 @@ def prepare(d: Data, pool_rows: pd.DataFrame, cutoff=None, min_test_moves: int =
         lf = league_factors(apps, d.clubs, d.players, before_season=int(season_of(cutoff)))
         apply_league_factors(apps, lf)
     pool, gm = base_features(d, pool_rows)
+    if cutoff_given is None and getattr(d, "expert", None) is not None and len(d.expert):
+        # BSD's rating is today's only: it can describe today's pool but not a past one,
+        # so a backtest never sees it (that would be looking ahead)
+        pool["expert_raw"] = pool["player_id"].map(
+            d.expert.drop_duplicates("player_id").set_index("player_id")["expert_raw"])
     rows = training_rows(d)
     rows = rows[rows["as_of"] < cutoff].reset_index(drop=True)
     index = build_index(rows[["season", "fee"]])
@@ -291,8 +309,9 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
     v[["p10", "p50", "p90"]] = v[["p10", "p50", "p90"]].clip(upper=cap)
     v["low_confidence"] = v["capped"] | (v["minutes_best"] < LOW_MINUTES)
     v["gap"] = v["p50"] / v["tm_value"] - 1
-    v["components"] = [{c: round(float(norm.cdf(r[f"z_{c}"]) * 100), 1) for c in COMPONENTS}
-                       for _, r in v.iterrows()]
+    # parts with no data for him are left out rather than shown as average
+    v["components"] = [{c: round(float(norm.cdf(r[f"z_{c}"]) * 100), 1) for c in COMPONENTS
+                        if not np.isnan(r[f"z_{c}"])} for _, r in v.iterrows()]
     if P is None:
         v["drivers"] = drivers(result["model"], design(pool), v["p50"], slope)
     else:
@@ -452,12 +471,12 @@ def backtest(d: Data, weights: dict | None = None, scale: str = "rank_line",
 
 # ---------- save ----------
 
-def save(result: dict, values: pd.DataFrame) -> dict:
+def save(result: dict, values: pd.DataFrame, variant: str = "pure") -> dict:
     from psycopg.types.json import Jsonb
 
     from mercato.db import connect
 
-    out = MODEL_DIR / VERSION
+    out = MODEL_DIR / (VERSION if variant == "pure" else f"{VERSION}-{variant}")
     out.mkdir(parents=True, exist_ok=True)
     ref = result["ref"]
     if result["method"] == "curve":
@@ -479,8 +498,8 @@ def save(result: dict, values: pd.DataFrame) -> dict:
     }, indent=2, default=str))
 
     with connect() as conn, conn.cursor() as cur:
-        cur.execute("insert into model_runs (version, test_mdape) values (%s, %s) returning id",
-                    (VERSION, result["metrics"]["fee_mdape_test"]))
+        cur.execute("insert into model_runs (version, test_mdape, variant) values (%s, %s, %s) "
+                    "returning id", (VERSION, result["metrics"]["fee_mdape_test"], variant))
         run_id = cur.fetchone()[0]
         cur.execute("select tm_player_id, mercato_id from id_map where tm_player_id is not null")
         mid = dict(cur.fetchall())
@@ -503,17 +522,33 @@ def main():
     args = ap.parse_args()
     d = load()
     names = dict(zip(d.players["player_id"], d.players["name"]))
-    result = fit(prepare(d, current_rows(d)))
-    v = result["values"]
-    print(json.dumps(check(v, names), indent=2, ensure_ascii=False))
-    report(d, v)
-    if args.backtest:
-        if d.valuations is None:
-            print("backtest needs data/tm/player_valuations.csv")
-        else:
-            print(json.dumps(backtest(d, names=names), indent=2, ensure_ascii=False))
+    prep = prepare(d, current_rows(d))
+    print(f"BSD match rows: {0 if d.bsd is None else len(d.bsd)}, "
+          f"expert ratings: {0 if d.expert is None else len(d.expert)}")
+    runs = {}
+    for variant in ("expert", "pure"):  # pure saved last: it's what the site shows by default
+        if variant == "expert" and (d.expert is None or not len(d.expert)):
+            print("no expert ratings yet (bsd_player_profile): skipping that variant")
+            continue
+        print(f"\n=== {VERSION} {variant} ===")
+        weights = WEIGHTS_EXPERT if variant == "expert" else None
+        result = fit(prep, weights=weights)
+        v = result["values"]
+        print(json.dumps(check(v, names), indent=2, ensure_ascii=False))
+        report(d, v)
+        if args.backtest and variant == "expert":
+            print("backtest: BSD's expert ratings are today's only, so a year-ago backtest "
+                  "can't use them without looking ahead. Judge this variant on the checks above.")
+        elif args.backtest:
+            if d.valuations is None:
+                print("backtest needs data/tm/player_valuations.csv")
+            else:
+                print(json.dumps(backtest(d, weights=weights, names=names), indent=2,
+                                 ensure_ascii=False))
+        runs[variant] = (result, v)
     if not args.dry:
-        print(save(result, v))
+        for variant, (result, v) in runs.items():
+            print(variant, save(result, v, variant))
 
 
 if __name__ == "__main__":
