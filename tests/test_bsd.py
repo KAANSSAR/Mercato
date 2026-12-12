@@ -125,3 +125,19 @@ def test_match_rows():
     assert json.loads(json.dumps(pr["stats"].obj))["touches"] == 24
     (sh,) = bsd_matches.shot_rows(e["id"], st["shotmap"], {852: 1})
     assert (sh["x"], sh["y"], sh["goal_x"], sh["result"], sh["mercato_id"]) == (88.1, 45.0, 50.5, "goal", 1)
+
+
+def test_promotion_and_relegation():
+    from mercato.jobs.bsd_squads import league_plan
+    ours = [{"id": 1, "tm_id": 281, "name": "Manchester City"},
+            {"id": 2, "tm_id": 1132, "name": "Burnley FC"}]
+    others = [{"id": 3, "tm_id": 990, "name": "Coventry City"},
+              {"id": 4, "tm_id": 5, "name": "AC Milan"}]
+    teams = [{"id": 12, "name": "Manchester City"}, {"id": 70, "name": "Coventry City"},
+             {"id": 71, "name": "Wrexham AFC"}]
+    lp = league_plan(ours, others, teams, {})
+    assert lp.links == {1: 12, 3: 70}
+    assert lp.promoted == [3] and lp.relegated == [2]
+    assert [t["id"] for t in lp.created] == [71]     # never seen: created from BSD
+    # an override wins over the name
+    assert league_plan(ours, others, teams, {1132: 71}).links[2] == 71

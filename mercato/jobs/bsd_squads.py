@@ -110,32 +110,92 @@ def read_overrides() -> dict[int, int]:
                 if r.get("tm_id") and r.get("bsd_team_id")}
 
 
+@dataclass
+class LeaguePlan:
+    links: dict[int, int] = field(default_factory=dict)   # our club id -> BSD team id
+    promoted: list[int] = field(default_factory=list)      # our clubs now in this league
+    relegated: list[int] = field(default_factory=list)     # our clubs no longer in it
+    created: list[dict] = field(default_factory=list)      # BSD teams we have no club for
+    review: list[tuple] = field(default_factory=list)
+
+
+def league_plan(ours: list[dict], others: list[dict], teams: list[dict],
+                overrides: dict[int, int]) -> LeaguePlan:
+    """One league's BSD teams against our clubs. ours: clubs we have in this league;
+    others: every other club we know (promoted sides are usually there already, from
+    transfers). A club of ours that matches no team has gone down; a team that matches
+    none of ours has come up."""
+    out = LeaguePlan()
+    sim = lambda a, b: club_similarity(a["name"], b["name"])
+    for m in assign(ours, teams, sim):
+        tid = overrides.get(m.left["tm_id"]) or (m.right["id"] if m.status == "auto" else None)
+        if tid:
+            out.links[m.left["id"]] = tid
+        elif m.right is None or m.score < 60:
+            out.relegated.append(m.left["id"])
+        else:
+            out.review.append((m.left["name"], m.right["name"], round(m.score)))
+    linked = set(out.links.values())
+    left = [t for t in teams if t["id"] not in linked]
+    for m in assign(left, others, lambda t, c: sim(c, t)):
+        if m.status == "auto":
+            out.links[m.right["id"]] = m.left["id"]
+            out.promoted.append(m.right["id"])
+        else:
+            out.created.append(m.left)
+    for c in others:  # an override can point a club we hadn't placed at a team
+        tid = overrides.get(c.get("tm_id"))
+        if tid and c["id"] not in out.links and any(t["id"] == tid for t in teams):
+            out.links[c["id"]] = tid
+            out.promoted.append(c["id"])
+            out.created = [t for t in out.created if t["id"] != tid]
+    return out
+
+
 def link_clubs(conn, api: Bsd, season: int = CURRENT_SEASON) -> dict:
-    """clubs.bsd_team_id for every current top five club."""
+    """Which clubs are in the top five this season, linked to their BSD team. Promoted
+    clubs join (created from BSD when we have never seen them), relegated ones leave, and
+    their players drop out of the top five until a squad lists them again."""
     leagues = top5_leagues(list(api.pages("leagues/", include_inactive="true")))
     with conn.cursor() as cur:
-        cur.execute("select id, tm_club_id, name, tm_competition from clubs where current_top5")
-        ours = [dict(zip(["id", "tm_id", "name", "league"], r)) for r in cur.fetchall()]
+        cur.execute("select id, tm_club_id, name, tm_competition, current_top5, bsd_team_id from clubs")
+        clubs = [dict(zip(["id", "tm_id", "name", "league", "top5", "bsd"], r)) for r in cur.fetchall()]
     overrides = read_overrides()
-    final, review = {}, []
-    for code, league_id in leagues.items():
-        season_id = league_seasons(api, league_id).get(season)
-        teams = [{"id": t["id"], "name": t["name"]}
-                 for t in api.pages("teams/", league_id=league_id, season_id=season_id)]
-        for m in assign([c for c in ours if c["league"] == code], teams,
-                        lambda a, b: club_similarity(a["name"], b["name"])):
-            if m.left["tm_id"] in overrides:
-                final[m.left["id"]] = overrides[m.left["tm_id"]]
-            elif m.status == "auto":
-                final[m.left["id"]] = m.right["id"]
-            else:
-                review.append((m.left["name"], m.right and m.right["name"], round(m.score)))
+    links, promoted, relegated, review, created = {}, [], [], [], 0
     with conn.cursor() as cur:
+        for code, league_id in leagues.items():
+            season_id = league_seasons(api, league_id).get(season)
+            teams = [{"id": t["id"], "name": t["name"]}
+                     for t in api.pages("teams/", league_id=league_id, season_id=season_id)]
+            if len(teams) < 16:  # a partial list would relegate half the league
+                review.append((code, f"only {len(teams)} teams from BSD, left as they were", 0))
+                links.update({c["id"]: c["bsd"] for c in clubs if c["top5"] and c["league"] == code})
+                continue
+            ours = [c for c in clubs if c["top5"] and c["league"] == code]
+            others = [c for c in clubs if not c["top5"]]
+            lp = league_plan(ours, others, teams, overrides)
+            for t in lp.created:
+                cur.execute("""insert into clubs (name, tm_competition, current_top5, bsd_team_id)
+                               values (%s, %s, true, null) returning id""", (t["name"], code))
+                lp.links[cur.fetchone()[0]] = t["id"]
+                created += 1
+            for cid in lp.promoted:
+                cur.execute("update clubs set tm_competition = %s where id = %s", (code, cid))
+            links.update(lp.links)
+            promoted += lp.promoted
+            relegated += lp.relegated
+            review += lp.review
         cur.execute("update clubs set bsd_team_id = null where bsd_team_id is not null")
-        cur.executemany("update clubs set bsd_team_id = %s where id = %s",
-                        [(b, c) for c, b in final.items()])
+        live = {c: t for c, t in links.items() if t}
+        cur.executemany("update clubs set bsd_team_id = %s, current_top5 = true where id = %s",
+                        [(t, c) for c, t in live.items()])
+        cur.execute("update clubs set current_top5 = false where id = any(%s)", (relegated,))
+        cur.execute("""update players set current_top5 = false, club_as_of = current_date,
+                       club_source = 'bsd' where club_id = any(%s) and current_top5""", (relegated,))
     conn.commit()
-    return {"leagues": leagues, "clubs_linked": len(final), "clubs_review": review}
+    names = {c["id"]: c["name"] for c in clubs}
+    return {"leagues": leagues, "clubs_linked": len(live), "promoted": [names[c] for c in promoted],
+            "created": created, "relegated": [names[c] for c in relegated], "clubs_review": review}
 
 
 def run(conn, api: Bsd) -> dict:
