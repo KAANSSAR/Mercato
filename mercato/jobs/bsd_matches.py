@@ -7,6 +7,10 @@ matches are a handful. Players link through id_map.bsd_player_id (jobs/bsd_squad
 
     uv run python -m mercato.jobs.bsd_matches                     # this season, new matches
     uv run python -m mercato.jobs.bsd_matches --seasons 2024 2025  # backfill
+    uv run python -m mercato.jobs.bsd_matches --backfill           # every past season, newest first
+
+Older seasons carry player stats but no shot feed, so once the first matches of a season
+come back without shots, the rest of that season skips the shots request (half the cost).
 """
 
 import argparse
@@ -15,6 +19,9 @@ from psycopg.types.json import Jsonb
 
 from mercato.config import CURRENT_SEASON
 from mercato.sources.bsd import Bsd, BudgetExceeded, league_seasons, top5_leagues
+
+NO_SHOT_RUN = 15  # this many matches without a shot feed and the season has none
+FIRST_BACKFILL = 2014
 
 
 def num(v):
@@ -90,20 +97,21 @@ def run(conn, api: Bsd, seasons: list[int], leagues_wanted: list[str] | None = N
 
     leagues = top5_leagues(list(api.pages("leagues/", include_inactive="true")))
     pulled, rows_written, stopped = 0, 0, None
+    leagues = {c: lid for c, lid in leagues.items() if not leagues_wanted or c in leagues_wanted}
     try:
-        for code, league_id in leagues.items():
-            if leagues_wanted and code not in leagues_wanted:
-                continue
-            ids = league_seasons(api, league_id)
-            for season in seasons:
-                season_id = ids.get(season)
+        season_ids = {code: league_seasons(api, lid) for code, lid in leagues.items()}
+        for season in seasons:  # newest first across the five, so a stopped backfill is even
+            for code, league_id in leagues.items():
+                season_id = season_ids[code].get(season)
                 if season_id is None:
                     continue
                 todo = [e for e in api.pages("events/", league_id=league_id, season_id=season_id,
                                              status="finished") if e["id"] not in done]
+                no_shots = 0  # matches in a row with no shot feed
                 for e in sorted(todo, key=lambda e: e["event_date"]):
                     ps = api.get(f"events/{e['id']}/player-stats/")
-                    st = api.get(f"events/{e['id']}/stats/")
+                    st = api.get(f"events/{e['id']}/stats/") if no_shots < NO_SHOT_RUN else {}
+                    no_shots = no_shots + 1 if not st.get("shotmap") else 0
                     upsert(conn, "bsd_events", [event_row(e, code, season, clubs, st)], ["bsd_event_id"],
                            update=["home_goals", "away_goals", "home_xg", "away_xg", "xg_estimated",
                                    "home_club_id", "away_club_id"])
@@ -135,12 +143,15 @@ if __name__ == "__main__":
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--seasons", type=int, nargs="+", default=[CURRENT_SEASON])
+    ap.add_argument("--backfill", action="store_true",
+                    help=f"this season, then every past one back to {FIRST_BACKFILL}, newest first")
     ap.add_argument("--leagues", nargs="+", help="GB1 ES1 IT1 L1 FR1 (default all)")
     ap.add_argument("--budget", type=int, default=6000, help="most requests this run")
     args = ap.parse_args()
     api = Bsd(budget=args.budget)
     with connect() as conn, job_run(conn, "bsd_matches") as stats:
-        result = run(conn, api, args.seasons, args.leagues)
+        seasons = list(range(CURRENT_SEASON, FIRST_BACKFILL - 1, -1)) if args.backfill else args.seasons
+        result = run(conn, api, seasons, args.leagues)
         stats["requests"] = api.requests_made
         stats["rows_written"] = result["rows_written"]
     print(result)

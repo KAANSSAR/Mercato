@@ -1,23 +1,18 @@
 name: bsd
 
-# Daily: squads (moves, injuries) and new top five league matches (match logs, shots)
-# from Bzzoiro Sports Data. ~100 requests for squads plus 2 a new match, well inside the
-# free plan's 7,500 a day.
-# Starts manual only: turn the schedule on once a run from Actions has gone through, so we
-# know BSD is happy with GitHub's shared IPs (API-Football wasn't).
+# Daily, inside the free plan's 7,500 requests: squads (moves, injuries, ~110 requests),
+# new matches this season, then the backfill of past seasons back to 2014/15 (newest first,
+# up to the run budget, so it fills in over about a week and then costs next to nothing),
+# then looking up past players to link them to ours.
 on:
-  # schedule:
-  #   - cron: "23 4 * * *"  # 04:23 UTC daily, after the European evening matches
+  schedule:
+    - cron: "23 4 * * *"  # 04:23 UTC daily, after the European evening matches
   workflow_dispatch:
-    inputs:
-      seasons:
-        description: "Seasons to pull (start years, space separated)"
-        default: "2026"
 
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
@@ -26,7 +21,11 @@ jobs:
         env:
           BZZOIRO_KEY: ${{ secrets.BZZOIRO_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - run: uv run python -m mercato.jobs.bsd_matches --seasons ${{ inputs.seasons || '2026' }}
+      - run: uv run python -m mercato.jobs.bsd_matches --backfill --budget 5500
+        env:
+          BZZOIRO_KEY: ${{ secrets.BZZOIRO_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - run: uv run python -m mercato.jobs.bsd_link_players --budget 1500
         env:
           BZZOIRO_KEY: ${{ secrets.BZZOIRO_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
