@@ -2,6 +2,7 @@
 
   1. squads: moves, promotions, injuries (~110 requests)
   2. this season's new matches, with shots
+  2b. player profiles (expert rating, contract), up to 600 a day, each refreshed weekly
   3. past seasons, newest first, one season at a time: player stats (what the valuation
      model learns from), then linking that season's players to ours, so each season lands
      complete before the next one starts
@@ -15,10 +16,11 @@ Whatever doesn't fit today carries on tomorrow; done work is never asked for aga
 import argparse
 
 from mercato.config import CURRENT_SEASON
-from mercato.jobs import bsd_link_players, bsd_matches, bsd_squads
+from mercato.jobs import bsd_link_players, bsd_matches, bsd_profiles, bsd_squads
 from mercato.sources.bsd import Bsd, BudgetExceeded
 
 FIRST_SEASON = 2014
+PROFILES_PER_DAY = 600  # all ~2,400 in four days, then each refreshed weekly
 
 
 def run(conn, api: Bsd, first: int = FIRST_SEASON) -> dict:
@@ -28,6 +30,9 @@ def run(conn, api: Bsd, first: int = FIRST_SEASON) -> dict:
         out["squads"] = {k: sq[k] for k in ("squads", "new_ids", "left_top5", "unmatched")}
         out["this_season"] = bsd_matches.run(conn, api, [CURRENT_SEASON])
         if out["this_season"]["stopped"]:
+            return out
+        out["profiles"] = bsd_profiles.run(conn, api, limit=PROFILES_PER_DAY)
+        if out["profiles"]["stopped"]:
             return out
         for season in range(CURRENT_SEASON - 1, first - 1, -1):
             m = bsd_matches.run(conn, api, [season], shots=False)

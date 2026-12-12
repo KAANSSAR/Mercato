@@ -141,3 +141,15 @@ def test_promotion_and_relegation():
     assert [t["id"] for t in lp.created] == [71]     # never seen: created from BSD
     # an override wins over the name
     assert league_plan(ours, others, teams, {1132: 71}).links[2] == 71
+
+
+def test_profile_row():
+    from mercato.jobs.bsd_profiles import profile_row
+    b = {"rating": 92, "potential": "Can Polish Skills", "contract_until": "2034-06-30",
+         "wage_eur_annual": 27612000, "height_cm": 195, "preferred_foot": "L",
+         "attributes": {"attacking": 85}, "attributes_history": [{"year": 2025, "attacking": 85}],
+         "strengths": ["Finishing"], "market_value_eur": 240000000}
+    r = profile_row(852, 1, b)
+    assert (r["rating"], r["wage_eur_annual"], r["height_cm"]) == (92.0, 27612000, 195)
+    assert r["contract_until"] == D(2034, 6, 30)
+    assert "market_value_eur" not in r   # their market value never enters Mercato
