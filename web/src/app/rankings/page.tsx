@@ -52,7 +52,7 @@ async function Rankings({ searchParams }: { searchParams: SP }) {
     <div className="rise">
       <nav className="mt-6 flex flex-wrap gap-1 border-b border-line">
         {BOARDS.map((b) => (
-          <Link key={b.key} href={b.key === "players" ? "/rankings" : `/rankings?board=${b.key}`}
+          <Link prefetch={false} key={b.key} href={b.key === "players" ? "/rankings" : `/rankings?board=${b.key}`}
             className={`tab -mb-px border-b-2 px-4 py-2.5 text-sm font-medium ${b.key === board ? "border-accent text-text" : "border-transparent text-muted hover:text-text"}`}>
             {b.label}
           </Link>
@@ -76,7 +76,7 @@ async function Players({ sp }: { sp: Awaited<SP> }) {
     <>
       <div className="mt-6 flex flex-wrap gap-2">
         {KINDS.map((k) => (
-          <Link key={k.key} href={link(k.key, line)}
+          <Link prefetch={false} key={k.key} href={link(k.key, line)}
             className={`chip ${k.key === kind ? "border-accent bg-accent text-accent-ink" : "hover:text-text"}`}>
             {k.label}
           </Link>
@@ -84,7 +84,7 @@ async function Players({ sp }: { sp: Awaited<SP> }) {
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         {LINES.map((l) => (
-          <Link key={l.key} href={link(kind, l.key)}
+          <Link prefetch={false} key={l.key} href={link(kind, l.key)}
             className={`chip ${l.key === line ? "border-text text-text" : "hover:text-text"}`}>
             {l.label}
           </Link>
@@ -127,7 +127,7 @@ async function Clubs({ sp }: { sp: Awaited<SP> }) {
     <>
       <div className="mt-6 flex flex-wrap gap-2">
         {CLUB_COUNTRIES.map((c) => (
-          <Link key={c.key} href={c.key === "all" ? "/rankings?board=clubs" : `/rankings?board=clubs&country=${c.key}`}
+          <Link prefetch={false} key={c.key} href={c.key === "all" ? "/rankings?board=clubs" : `/rankings?board=clubs&country=${c.key}`}
             className={`chip ${c.key === country ? "border-text text-text" : "hover:text-text"}`}>
             {c.label}
           </Link>
@@ -146,7 +146,7 @@ async function Clubs({ sp }: { sp: Awaited<SP> }) {
                 <td className="num py-2.5 pr-2 text-dim">{c.rank}</td>
                 <td className="py-2.5 pr-2">
                   {c.clubId ? (
-                    <Link href={`/clubs/${c.clubId}`} className="flex items-center gap-3 font-medium hover:text-accent">
+                    <Link prefetch={false} href={`/clubs/${c.clubId}`} className="flex items-center gap-3 font-medium hover:text-accent">
                       <Crest src={c.logo} name={c.name} size={24} />{c.name}
                     </Link>
                   ) : <span className="flex items-center gap-3 text-muted"><span className="inline-block w-6" />{c.name}</span>}
@@ -161,7 +161,7 @@ async function Clubs({ sp }: { sp: Awaited<SP> }) {
         {!rows.length && <p className="py-6 text-sm text-muted">No club ratings yet.</p>}
         {more && (
           <div className="mt-4 flex justify-center">
-            <Link href={`${base}&show=${shown + 100}`} scroll={false} className="chip press px-4 py-2 hover:text-text">
+            <Link prefetch={false} href={`${base}&show=${shown + 100}`} scroll={false} className="chip press px-4 py-2 hover:text-text">
               Show 100 more
             </Link>
           </div>
@@ -224,7 +224,7 @@ async function Countries() {
                   <span className="flex items-center gap-3">
                     {f.flag ? <span className={`fi fi-${f.flag} fis flag-round`} style={{ width: 22, height: 22 }} aria-hidden />
                             : <span className="inline-block w-[22px]" />}
-                    {f.nationId ? <Link href={`/nations/${f.nationId}`} className="font-medium hover:text-accent">{f.team}</Link>
+                    {f.nationId ? <Link prefetch={false} href={`/nations/${f.nationId}`} className="font-medium hover:text-accent">{f.team}</Link>
                                 : <span className="text-muted">{f.team}</span>}
                   </span>
                 </td>

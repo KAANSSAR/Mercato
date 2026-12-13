@@ -72,7 +72,7 @@ function Side({ p, colour, pick }: { p: Player | null; colour: string; pick: str
           </span>
           <div className="min-w-0">
             <p className="label">{p.group ? POSITION[p.group] : "Player"}{p.age != null ? ` · ${p.age}` : ""}</p>
-            <Link href={`/players/${p.id}`} className="text-link display mt-1 block truncate text-2xl sm:text-3xl">{p.name}</Link>
+            <Link prefetch={false} href={`/players/${p.id}`} className="text-link display mt-1 block truncate text-2xl sm:text-3xl">{p.name}</Link>
             {p.club && (
               <span className="mt-1 flex items-center gap-2 text-sm text-muted">
                 <Crest src={p.clubLogo} name={p.club} size={18} />{p.club}
@@ -206,8 +206,8 @@ function Board({ a, b, pa, pb }: { a: Player; b: Player; pa: Profile[]; pb: Prof
           <Butterfly a={a.name} b={b.name}
             rows={TWIN_METRICS.map((m) => ({ label: m.label, about: m.about, a: ca.metrics[m.key]?.p ?? null, b: cb.metrics[m.key]?.p ?? null }))} />
           <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
-            <Link href={`/twins?player=${a.id}&season=overall`} className="chip">{a.name}&apos;s twins</Link>
-            <Link href={`/twins?player=${b.id}&season=overall`} className="chip">{b.name}&apos;s twins</Link>
+            <Link prefetch={false} href={`/twins?player=${a.id}&season=overall`} className="chip">{a.name}&apos;s twins</Link>
+            <Link prefetch={false} href={`/twins?player=${b.id}&season=overall`} className="chip">{b.name}&apos;s twins</Link>
           </div>
         </section>
       )}
@@ -240,7 +240,7 @@ function Empty({ a, b, top }: { a: Player | null; b: Player | null; top: PlayerC
         <p className="label mb-3">Quick picks{a || b ? `: who should face ${(a ?? b)!.name}?` : ""}</p>
         <div className="flex flex-wrap gap-2">
           {picks.map((p) => (
-            <Link key={p.id} href={pickHref(p.id)} className="chip gap-2 py-1.5 pl-1.5 pr-3">
+            <Link prefetch={false} key={p.id} href={pickHref(p.id)} className="chip gap-2 py-1.5 pl-1.5 pr-3">
               <PlayerPhoto src={p.photo} name={p.name} size={24} />
               <span className="text-text">{p.name}</span>
             </Link>
@@ -253,7 +253,7 @@ function Empty({ a, b, top }: { a: Player | null; b: Player | null; top: PlayerC
           <p className="label mb-3">Matchups worth a look</p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {pairs.map(([x, y]) => (
-              <Link key={`${x.id}-${y.id}`} href={`/compare?a=${x.id}&b=${y.id}`}
+              <Link prefetch={false} key={`${x.id}-${y.id}`} href={`/compare?a=${x.id}&b=${y.id}`}
                 className="card link-card group flex items-center gap-3 p-4">
                 <span className="flex flex-none -space-x-3">
                   <span className="rounded-full ring-2 ring-bg"><PlayerPhoto src={x.photo} name={x.name} size={44} /></span>

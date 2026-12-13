@@ -19,7 +19,7 @@ export type Status = {
 
 export async function getStatus(): Promise<Status> {
   "use cache";
-  cacheLife("minutes");
+  cacheLife("days");
   const r = await rows((db) => db`
     select live_enabled, reason, last_live_update from service_status limit 1`);
   // fail closed: no row (or no database) means live is off
@@ -100,7 +100,7 @@ export type Player = PlayerCard & {
 
 export async function getPlayer(id: number): Promise<Player | null> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select p.mercato_id, p.name, p.photo_url, p.position_group, p.sub_position, p.foot,
            p.club_as_of, p.club_source, p.current_top5, m.run_at,
@@ -157,7 +157,7 @@ export type Shot = {
 /** Seasons (start years) we hold match data for, newest first. */
 export async function getMatchSeasons(id: number): Promise<number[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select distinct e.season from bsd_player_match b join bsd_events e using (bsd_event_id)
     where b.mercato_id = ${id} order by e.season desc`);
@@ -168,7 +168,7 @@ export async function getMatchSeasons(id: number): Promise<number[]> {
  * where he had no shot (BSD leaves it empty then). */
 export async function getMatchLog(id: number, season: number): Promise<MatchRow[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select e.bsd_event_id, e.kickoff, e.league, e.home_goals, e.away_goals, e.home_xg,
            (b.bsd_team_id = e.home_bsd_id) as home,
@@ -199,7 +199,7 @@ export async function getMatchLog(id: number, season: number): Promise<MatchRow[
  * and y the position across the pitch, both 0 to 100. */
 export async function getShots(id: number, season: number): Promise<Shot[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select s.bsd_event_id, e.kickoff, s.minute, s.x, s.y, s.xg, s.xgot, s.result, s.situation, s.body,
            o.name as opp
@@ -218,7 +218,7 @@ export async function getShots(id: number, season: number): Promise<Shot[]> {
 
 export async function getTmHistory(id: number): Promise<{ date: string; value: number }[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select as_of, value_eur from tm_values where mercato_id = ${id} order by as_of`);
   return r.map((x) => ({ date: iso(x.as_of)!, value: Number(x.value_eur) }));
@@ -239,7 +239,7 @@ export type Club = {
 
 export async function getClub(id: number): Promise<Club | null> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select c.id, c.name, c.logo_url, c.colour_primary, c.colour_secondary, c.tm_competition,
            g.rating as gfr_rating, g.rank as gfr_rank, g.snapshot as gfr_as_of,
@@ -262,7 +262,7 @@ export async function getClub(id: number): Promise<Club | null> {
 
 export async function getSquad(clubId: number): Promise<PlayerCard[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select * from (${CARD(db)}) s where s.club_id = ${clubId}
       and s.mercato_id in (select mercato_id from players where current_top5)
@@ -275,7 +275,7 @@ export type RankingKind = "top" | "under" | "over";
 export async function getRanking(kind: RankingKind, groups: string[], limit = 50):
     Promise<PlayerCard[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   // under and over: regulars only (no low-confidence values), Transfermarkt €5m and up,
   // so a €1m bench player at 3x doesn't top the list
   const r = await rows((db) => db`
@@ -292,7 +292,7 @@ export async function getRanking(kind: RankingKind, groups: string[], limit = 50
 
 export async function searchPlayers(q: string, limit = 40): Promise<PlayerCard[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const term = q.trim();
   if (term.length < 2) return [];
   const r = await rows((db) => db`
@@ -315,7 +315,7 @@ export type TeamHit = {
 
 export async function searchClubs(q: string, limit = 10): Promise<TeamHit[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const term = q.trim();
   if (term.length < 2) return [];
   const r = await rows((db) => db`
@@ -334,7 +334,7 @@ const NATIONS_WITH_PLAYERS = (db: postgres.Sql) => db`
 
 export async function searchNations(q: string, limit = 6): Promise<TeamHit[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const term = q.trim();
   if (term.length < 2) return [];
   const r = await rows((db) => db`
@@ -362,7 +362,7 @@ export type Nation = {
 
 export async function getNation(id: number): Promise<Nation | null> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   // FIFA's names mostly match API-Football's; a few (Korea Republic, Türkiye) won't, and
   // those nations just show no FIFA rank
   const r = await rows((db) => db`
@@ -383,7 +383,7 @@ export async function getNation(id: number): Promise<Nation | null> {
 
 export async function getNationPlayers(nationId: number): Promise<PlayerCard[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select * from (${CARD(db)}) s where s.nation_id = ${nationId}
       and s.mercato_id in (select mercato_id from players where current_top5)
@@ -394,7 +394,7 @@ export async function getNationPlayers(nationId: number): Promise<PlayerCard[]> 
 /** The nations with the most current top five players, for prerendering at build. */
 export async function currentNationIds(limit: number): Promise<number[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select nation_id as id from players where current_top5 and nation_id is not null
     group by nation_id order by count(*) desc limit ${limit}`);
@@ -403,7 +403,7 @@ export async function currentNationIds(limit: number): Promise<number[]> {
 
 export async function topPlayerIds(limit: number): Promise<number[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select mercato_id from valuations where model_run_id = (select max(id) from model_runs)
     order by p50_eur desc limit ${limit}`);
@@ -413,7 +413,7 @@ export async function topPlayerIds(limit: number): Promise<number[]> {
 /** The current top five clubs with the most valuable squads, for prerendering at build. */
 export async function currentClubIds(limit: number): Promise<number[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select c.id from clubs c
     left join players p on p.club_id = c.id and p.current_top5
@@ -445,7 +445,7 @@ const GAP_BINS = ["−50% or more", "−50 to −20%", "−20 to 0%", "0 to +20%
 
 export async function getModelStats(): Promise<ModelStats | null> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   // current top five players with a confident value and a Transfermarkt value to compare
   const base = (db: postgres.Sql) => db`
     select v.p50_eur::float8 as p, t.value_eur::float8 as tm, c.tm_competition as league,
@@ -533,7 +533,7 @@ function feeCheck(f: Record<string, number> | undefined): FeeCheck | null {
 
 export async function getTrackRecord(): Promise<TrackYear[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`select as_of, metrics from track_record order by as_of`);
   return r.map((x) => {
     const m = x.metrics as Record<string, unknown>;
@@ -555,7 +555,7 @@ export type RunPoint = { id: number; version: string; runAt: string; players: nu
  * against Transfermarkt's values as they stood on the run's day. */
 export async function getRunHistory(): Promise<RunPoint[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     with v as (
       select r.id, r.version, r.run_at, v.p50_eur::float8 as p, v.low_confidence,
@@ -583,7 +583,7 @@ export type GfrClub = { rank: number; name: string; country: string; rating: num
  * matched. `country` is GFR's lowercase country slug, or null for the world. */
 export async function getGfrClubs(country: string | null, limit = 100): Promise<{ rows: GfrClub[]; asOf: string | null }> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select g.rank, g.name, g.country, g.rating, g.snapshot, c.id as club_id, c.logo_url,
            c.colour_primary, c.colour_secondary
@@ -602,7 +602,7 @@ export type GfrLeague = { rank: number; name: string; country: string; rating: n
 
 export async function getGfrLeagues(limit = 60): Promise<{ rows: GfrLeague[]; asOf: string | null }> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select rank, name, country, rating, snapshot, tm_competition_id from gfr_league_latest
     order by rating desc limit ${limit}`);
@@ -616,7 +616,7 @@ export type FifaRow = { rank: number; team: string; points: number; confederatio
 
 export async function getFifaRanking(limit = 211): Promise<{ rows: FifaRow[]; asOf: string | null }> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select f.rank, f.team, f.points, f.confederation, f.release, n.id as nation_id, n.flag_code
     from fifa_ranking_latest f
@@ -676,7 +676,7 @@ const PROFILE = (db: postgres.Sql) => db`
 /** Every season profile of a player, newest first, then his career profile (season 0). */
 export async function getProfiles(id: number): Promise<Profile[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select * from (${PROFILE(db)}) x where x.mercato_id = ${id}
     order by (x.season = 0), x.season desc`);
@@ -686,7 +686,7 @@ export async function getProfiles(id: number): Promise<Profile[]> {
 /** The nearest seasons (season > 0) or careers (season 0, pool all or active). */
 export async function getTwins(id: number, season: number, pool: "all" | "active"): Promise<Twin[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select x.*, t.rank, t.distance
     from twins t
@@ -700,7 +700,7 @@ export async function getTwins(id: number, season: number, pool: "all" | "active
  *  the Twin Finder and Compare. */
 export async function topCards(limit = 8): Promise<PlayerCard[]> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select s.* from (${CARD(db)}) s
     join players p on p.mercato_id = s.mercato_id and p.current_top5
@@ -716,7 +716,7 @@ export type TwinPool = { seasons: number; careers: number; first: number | null;
 /** How big the Twin Finder's pool is, for its method notes. */
 export async function getTwinPool(): Promise<TwinPool> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days");
   const r = await rows((db) => db`
     select count(*) filter (where season > 0) as seasons, count(*) filter (where season = 0) as careers,
            min(season) filter (where season > 0) as first, max(season) as last

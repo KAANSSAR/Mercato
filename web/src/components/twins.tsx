@@ -216,8 +216,8 @@ export function TwinBoard({ target, twins, compareHref }:
           <div className="mt-4"><Strip target={target} twin={twin} /></div>
           {twin && (
             <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
-              <Link href={`/players/${twin.id}`} className="chip">{twin.name}&apos;s page</Link>
-              <Link href={compareHref.replace("{id}", String(twin.id))} className="chip">Compare the two</Link>
+              <Link prefetch={false} href={`/players/${twin.id}`} className="chip">{twin.name}&apos;s page</Link>
+              <Link prefetch={false} href={compareHref.replace("{id}", String(twin.id))} className="chip">Compare the two</Link>
             </div>
           )}
         </div>

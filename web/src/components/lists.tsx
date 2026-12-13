@@ -74,7 +74,7 @@ export function PlayerTable({ players, showClub = true, rank = false }:
             <tr key={p.id} className="border-t border-line transition-colors hover:bg-panel-2/60">
               {rank && <td className="num py-2.5 pr-2 text-dim">{i + 1}</td>}
               <td className="py-2.5 pr-2">
-                <Link href={`/players/${p.id}`} className="group flex items-center gap-3">
+                <Link prefetch={false} href={`/players/${p.id}`} className="group flex items-center gap-3">
                   <PlayerPhoto src={p.photo} name={p.name} size={36} />
                   <span className="min-w-0">
                     <span className="text-link block truncate font-medium text-text">{p.name}</span>
@@ -110,7 +110,7 @@ export function PlayerTable({ players, showClub = true, rank = false }:
 /** A compact tile for grids on the home page. */
 export function PlayerTile({ p }: { p: PlayerCard }) {
   return (
-    <Link href={`/players/${p.id}`} className="card link-card flex items-center gap-3 p-3">
+    <Link prefetch={false} href={`/players/${p.id}`} className="card link-card flex items-center gap-3 p-3">
       <PlayerPhoto src={p.photo} name={p.name} size={44} />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{p.name}</span>

@@ -7,6 +7,13 @@ export const alt = "Mercato player value";
 export const size = OG_SIZE;
 export const contentType = "image/png";
 
+// Drawing a card is the most expensive thing the site does, and link previews and crawlers
+// ask for the same ones again and again: let Vercel's CDN keep each for a week.
+const CDN_CACHE = {
+  "Cache-Control": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=604800",
+  "CDN-Cache-Control": "public, s-maxage=604800, stale-while-revalidate=604800",
+};
+
 // The card a player's link unfurls into: who, what Mercato says he's worth, against the market.
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -100,7 +107,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
                       color: C.dim, letterSpacing: 1 }}>mercato.kanishka-sarkar.com</div>
       </div>
     ),
-    { ...size, fonts },
+    { ...size, fonts, headers: CDN_CACHE },
   );
 }
 
@@ -124,6 +131,6 @@ function fallback(fonts: Awaited<ReturnType<typeof ogFonts>>) {
         <div style={{ fontFamily: "Anybody", fontSize: 110, color: C.accent }}>MERCATO</div>
       </div>
     ),
-    { ...size, fonts },
+    { ...size, fonts, headers: CDN_CACHE },
   );
 }

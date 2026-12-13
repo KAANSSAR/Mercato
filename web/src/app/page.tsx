@@ -60,7 +60,7 @@ async function Lists() {
       <section>
         <div className="flex items-baseline justify-between">
           <h2 className="display text-3xl">Most valuable</h2>
-          <Link href="/rankings" className="text-sm text-muted hover:text-text">Full rankings →</Link>
+          <Link prefetch={false} href="/rankings" className="text-sm text-muted hover:text-text">Full rankings →</Link>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {top.map((p) => <PlayerTile key={p.id} p={p} />)}
@@ -71,7 +71,7 @@ async function Lists() {
       <section className="mt-14">
         <div className="flex items-baseline justify-between">
           <h2 className="display text-3xl">Undervalued by the market</h2>
-          <Link href="/rankings?kind=under" className="text-sm text-muted hover:text-text">See all →</Link>
+          <Link prefetch={false} href="/rankings?kind=under" className="text-sm text-muted hover:text-text">See all →</Link>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[...underAtt, ...underMid].map((p) => <PlayerTile key={p.id} p={p} />)}

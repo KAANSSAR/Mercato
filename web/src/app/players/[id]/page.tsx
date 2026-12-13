@@ -63,13 +63,13 @@ async function PlayerView({ params, searchParams }:
               <h1 className="display mt-1 text-5xl sm:text-6xl">{p.name}</h1>
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
                 {p.club && p.clubId && (
-                  <Link href={`/clubs/${p.clubId}`} className="text-link flex items-center gap-2">
+                  <Link prefetch={false} href={`/clubs/${p.clubId}`} className="text-link flex items-center gap-2">
                     <Crest src={p.clubLogo} name={p.club} size={20} />
                     {p.inTop5 ? p.club : <span>Left {p.club}</span>}
                   </Link>
                 )}
                 {p.nation && p.nationId && (
-                  <Link href={`/nations/${p.nationId}`} className="text-link flex items-center gap-2">
+                  <Link prefetch={false} href={`/nations/${p.nationId}`} className="text-link flex items-center gap-2">
                     <Flag code={p.flag} name={p.nation} />
                     {p.nation}
                   </Link>
@@ -84,8 +84,8 @@ async function PlayerView({ params, searchParams }:
                 </p>
               )}
               <div className="mt-4 flex flex-wrap gap-2">
-                <Link href={`/twins?player=${p.id}`} className="chip">Find his twin</Link>
-                <Link href={`/compare?a=${p.id}`} className="chip">Compare</Link>
+                <Link prefetch={false} href={`/twins?player=${p.id}`} className="chip">Find his twin</Link>
+                <Link prefetch={false} href={`/compare?a=${p.id}`} className="chip">Compare</Link>
               </div>
             </div>
           </div>
@@ -184,7 +184,7 @@ async function PlayerView({ params, searchParams }:
         <p className="mt-6 text-xs text-dim">
           Model {p.modelVersion ?? "–"}. Mercato values players from how they play, not what they
           were sold for; Transfermarkt sets only the euro scale for the whole market, never an
-          individual player&apos;s value. <Link href="/#method" className="underline">How it works</Link>.
+          individual player&apos;s value. <Link prefetch={false} href="/#method" className="underline">How it works</Link>.
         </p>
       </div>
     </div>

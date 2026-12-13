@@ -91,10 +91,10 @@ async function Twins({ searchParams }: { searchParams: SP }) {
         <div className="mt-6 flex flex-col gap-3 border-t border-line pt-5">
           <div className="flex flex-wrap gap-1.5">
             {career && (
-              <Link href={href("overall")} className={`chip ${target.season === 0 ? "border-accent bg-accent text-bg" : ""}`}>Overall</Link>
+              <Link prefetch={false} href={href("overall")} className={`chip ${target.season === 0 ? "border-accent bg-accent text-bg" : ""}`}>Overall</Link>
             )}
             {seasons.map((s) => (
-              <Link key={s.season} href={href(String(s.season))}
+              <Link prefetch={false} key={s.season} href={href(String(s.season))}
                 className={`chip ${target.season === s.season ? "border-accent bg-accent text-bg" : ""}`}>
                 {seasonLabel(s.season)}
               </Link>
@@ -103,8 +103,8 @@ async function Twins({ searchParams }: { searchParams: SP }) {
           {target.season === 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="label mr-1">Compare with</span>
-              <Link href={href("overall", "all")} className={`chip ${pool === "all" ? "border-text bg-text text-bg" : ""}`}>Everyone since {stats.first ? seasonLabel(stats.first) : "2015-16"}</Link>
-              <Link href={href("overall", "active")} className={`chip ${pool === "active" ? "border-text bg-text text-bg" : ""}`}>Current players only</Link>
+              <Link prefetch={false} href={href("overall", "all")} className={`chip ${pool === "all" ? "border-text bg-text text-bg" : ""}`}>Everyone since {stats.first ? seasonLabel(stats.first) : "2015-16"}</Link>
+              <Link prefetch={false} href={href("overall", "active")} className={`chip ${pool === "active" ? "border-text bg-text text-bg" : ""}`}>Current players only</Link>
             </div>
           )}
           <div className="max-w-sm">
@@ -204,7 +204,7 @@ async function Landing({ missing }: { missing?: number }) {
           <p className="label mb-3">Try one</p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {picks.map((p) => (
-              <Link key={p.id} href={`/twins?player=${p.id}`} className="card link-card group flex items-center gap-3 p-3">
+              <Link prefetch={false} key={p.id} href={`/twins?player=${p.id}`} className="card link-card group flex items-center gap-3 p-3">
                 <PlayerPhoto src={p.photo} name={p.name} size={48} />
                 <span className="min-w-0">
                   <span className="text-link block truncate font-medium">{p.name}</span>

@@ -2,12 +2,15 @@ import type { MetadataRoute } from "next";
 import { currentClubIds, currentNationIds, topPlayerIds } from "@/lib/data";
 
 const SITE = "https://mercato.kanishka-sarkar.com";
+// every page is a server render, so only the players people actually look up
+const SITEMAP_PLAYERS = 1000;
 
-/** Every page Google should know about: the main pages, then each current top five player,
- *  club and country. Rebuilt with each deploy and refreshed with the data's own cache. */
+/** The pages Google should know about: the main pages, the 1,000 most valuable players,
+ *  then each current top five club and country. Rebuilt with each deploy and refreshed
+ *  with the data's own cache. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [players, clubs, nations] = await Promise.all([
-    topPlayerIds(10000), currentClubIds(1000), currentNationIds(1000),
+    topPlayerIds(SITEMAP_PLAYERS), currentClubIds(1000), currentNationIds(1000),
   ]);
   return [
     { url: SITE, changeFrequency: "daily", priority: 1 },

@@ -76,7 +76,7 @@ export function MatchCentre({ log, shots, season, seasons, playerId }: {
         {seasons.length > 1 && (
           <div className="flex flex-wrap gap-1.5">
             {seasons.map((s) => (
-              <Link key={s} href={`/players/${playerId}?season=${s}#matches`} scroll={false}
+              <Link prefetch={false} key={s} href={`/players/${playerId}?season=${s}#matches`} scroll={false}
                 className={`chip ${s === season ? "border-text text-text" : "hover:text-text"}`}>
                 {s}/{String((s + 1) % 100).padStart(2, "0")}
               </Link>
@@ -148,7 +148,7 @@ export function MatchCentre({ log, shots, season, seasons, playerId }: {
                           <span className="hidden w-4 text-xs text-dim sm:inline">{m.home ? "H" : "A"}</span>
                           <span className="hidden sm:inline-flex"><Crest src={m.opponentLogo} name={m.opponent ?? "?"} size={18} /></span>
                           {m.opponentId ? (
-                            <Link href={`/clubs/${m.opponentId}`} className="text-link max-w-[5rem] truncate sm:max-w-none">{m.opponent}</Link>
+                            <Link prefetch={false} href={`/clubs/${m.opponentId}`} className="text-link max-w-[5rem] truncate sm:max-w-none">{m.opponent}</Link>
                           ) : <span className="truncate text-muted">{m.opponent ?? "–"}</span>}
                         </span>
                       </td>
