@@ -5,6 +5,7 @@ import { A_COLOUR, B_COLOUR, Butterfly, DualProjection } from "@/components/comp
 import { Count } from "@/components/count";
 import { Loader } from "@/components/logo";
 import { Crest, PlayerPhoto } from "@/components/media";
+import { sharedAxes } from "@/lib/components";
 import { SearchBox } from "@/components/search-box";
 import { getPlayer, getProfiles, topCards, type Player, type PlayerCard, type Profile } from "@/lib/data";
 import { CURRENT_SEASON, eur, gap, LEAGUE, POSITION, shortDate } from "@/lib/format";
@@ -18,15 +19,6 @@ export const metadata: Metadata = {
 type SP = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const idOf = (v: string | undefined) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
-
-const COMPONENTS = [
-  { key: "output", label: "Output", about: "Goals and assists per 90, for match difficulty and league" },
-  { key: "impact", label: "Impact", about: "Team results with him on, against what Elo expected" },
-  { key: "defence", label: "Defence", about: "Goals conceded with him on, against what Elo expected" },
-  { key: "minutes", label: "Minutes", about: "Share of his team's minutes" },
-  { key: "opposition", label: "Opposition", about: "How strong the teams he played against were" },
-  { key: "team_level", label: "Team level", about: "How strong his own team is" },
-];
 
 export default function ComparePage(props: PageProps<"/compare">) {
   return (
@@ -179,7 +171,8 @@ function Board({ a, b, pa, pb }: { a: Player; b: Player; pa: Profile[]; pb: Prof
           <h2 className="mt-1 text-xl font-semibold">Rating components</h2>
           <p className="mb-4 text-xs text-dim">Percentiles against regulars in each one&apos;s own position.</p>
           <Butterfly a={a.name} b={b.name}
-            rows={COMPONENTS.map((c) => ({ label: c.label, about: c.about, a: comp(a, c.key), b: comp(b, c.key) }))} />
+            rows={sharedAxes(a.components, a.group, b.components, b.group)
+              .map((c) => ({ label: c.label, about: c.about, a: comp(a, c.key), b: comp(b, c.key) }))} />
         </div>
         <div className="card p-6">
           <p className="label">Where they&apos;re heading</p>
@@ -274,7 +267,7 @@ function Empty({ a, b, top }: { a: Player | null; b: Player | null; top: PlayerC
       <section className="mt-8 grid gap-6 md:grid-cols-3">
         {[
           ["Value", "Mercato's value and likely range against Transfermarkt, for both."],
-          ["How they play", "The six rating components, bar against bar, and where each is heading over the next six seasons."],
+          ["How they play", "The rating components for each one's position, bar against bar, and where each is heading over the next six seasons."],
           ["Twin Finder view", "Their whole careers on the Twin Finder's metrics, and how statistically close the two are."],
         ].map(([t, d]) => (
           <div key={t} className="card p-6">

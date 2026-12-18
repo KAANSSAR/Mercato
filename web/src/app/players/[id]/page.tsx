@@ -146,7 +146,7 @@ async function PlayerView({ params, searchParams }:
               <span className="text-sm font-normal text-muted"> of 100, against {p.group ? POSITION[p.group].toLowerCase() + "s" : "his position"}</span>
             </h2>
             <div className="mt-4 flex justify-center">
-              <Radar values={p.components} colour={colour} />
+              <Radar values={p.components} colour={colour} group={p.group} />
             </div>
             <p className="mt-2 text-xs text-dim">
               Each spoke is a percentile against regulars in his position; the dashed ring is the

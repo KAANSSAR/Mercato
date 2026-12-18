@@ -1,6 +1,7 @@
 "use client";
 // Interactive SVG charts: hover (or tap) anywhere on a chart for the numbers under the
 // pointer. Drawn by hand, no chart library: the data is small and the look is ours.
+import { axesFor } from "@/lib/components";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { eur, shortDate } from "@/lib/format";
 import { EASE, useInView } from "./in-view";
@@ -54,18 +55,11 @@ const ordinal = (n: number) => {
 
 // ---------------------------------------------------------------- radar
 
-const AXES: { key: string; label: string; about: string }[] = [
-  { key: "output", label: "Output", about: "Goals and assists per 90, for match difficulty and league" },
-  { key: "impact", label: "Impact", about: "Team results with him on, against what Elo expected" },
-  { key: "defence", label: "Defence", about: "Goals conceded with him on, against what Elo expected" },
-  { key: "minutes", label: "Minutes", about: "Share of his team's minutes this season" },
-  { key: "opposition", label: "Opposition", about: "How strong the teams he played against were" },
-  { key: "team_level", label: "Team level", about: "How strong his own team is" },
-];
-
-/** The six rating components as a hexagon, each a percentile against his position. The
- * dashed ring is the 50th percentile: the typical regular in his position. */
-export function Radar({ values, colour }: { values: Record<string, unknown>; colour: string }) {
+/** The rating components for his position, each a percentile against regulars in that
+ * position. The dashed ring is the 50th percentile: the typical regular. */
+export function Radar({ values, colour, group = null }:
+  { values: Record<string, unknown>; colour: string; group?: string | null }) {
+  const AXES = axesFor(values, group);
   const size = 300, c = size / 2, r = 100;
   const { ref, at } = useSvgPointer(size, size);
   const [hover, setHover] = useState<number | null>(null);
