@@ -6,7 +6,9 @@
   3. past seasons, newest first, one season at a time: player stats (what the valuation
      model learns from), then linking that season's players to ours, so each season lands
      complete before the next one starts
-  4. once every season back to 2014/15 is in: past seasons' shots, for the shot maps
+  4. the last five seasons' player stats again, for the duel, passing and error numbers
+     defenders are judged on (model v3.1); a match pulled since already has them
+  5. once every season back to 2014/15 is in: past seasons' shots, for the shot maps
 
 Whatever doesn't fit today carries on tomorrow; done work is never asked for again.
 
@@ -20,6 +22,7 @@ from mercato.jobs import bsd_link_players, bsd_matches, bsd_profiles, bsd_squads
 from mercato.sources.bsd import Bsd, BudgetExceeded
 
 FIRST_SEASON = 2014
+REPULL_SEASONS = 5  # the rating's three-year window, plus two for the backtest
 PROFILES_PER_DAY = 600  # all ~2,400 in four days, then each refreshed weekly
 
 
@@ -43,6 +46,9 @@ def run(conn, api: Bsd, first: int = FIRST_SEASON) -> dict:
             if m["stopped"] or link["stopped"]:
                 out["stopped_in"] = season
                 return out
+        out["repull"] = bsd_matches.repull_stats(conn, api, CURRENT_SEASON - REPULL_SEASONS)
+        if out["repull"]["stopped"]:
+            return out
         out["past_shots"] = bsd_matches.backfill_shots(conn, api)
     except BudgetExceeded:
         out["stopped"] = "budget"

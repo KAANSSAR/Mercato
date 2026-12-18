@@ -31,6 +31,20 @@ are finally judged on their own actions rather than mostly on their team:
 - goalkeeping: goals prevented per 90 (shots faced against what an average keeper concedes)
 - expert (the "with expert ratings" variant only): BSD's overall player rating
 
+v3.1 judges defenders on how well they defend, not how often they have to. Counting tackles
+and interceptions rewarded centre-backs at weak sides who defend all game (v3.0 ranked
+defenders worse than v2.8); StatsBomb found such counts barely relate to shots or goals
+conceded. So, for defenders:
+
+- duels: tackles against times dribbled past, aerial duels won, all defensive duels won
+- defending: interceptions, recoveries and tackles per 90, scaled to how much of the ball
+  the opponent had (possession-adjusted, from each side's share of the touches)
+- prevention: the xG opponents usually make minus what they made with him on (shared
+  with his team, so shrunk and capped like impact)
+- errors: errors leading to a shot or a goal (a goal counts three times), against him
+- on the ball: passing and long-ball accuracy and progressive carries for centre-backs;
+  crossing, key passes and carries for full-backs
+
 A part with no data for a player (no BSD match stats yet, or an older season) drops out
 and his other parts share its weight, so nobody is marked down for a gap in the data.
 
@@ -46,8 +60,8 @@ import pandas as pd
 from mercato.features.elo import EloParams
 from mercato.model.features import GROUP_LINE, GROUPS, RECENCY, YEARS
 
-COMPONENTS = ["output", "creation", "impact", "defence", "defending", "goalkeeping", "minutes",
-              "opposition", "team_level", "expert"]
+COMPONENTS = ["output", "creation", "impact", "defence", "defending", "duels", "prevention",
+              "errors", "on_ball", "goalkeeping", "minutes", "opposition", "team_level", "expert"]
 # v2.8, kept for comparison (model.compare): Transfermarkt appearances and Elo only
 WEIGHTS_V28 = {
     "ATT": {"output": 0.40, "impact": 0.10, "defence": 0.00, "minutes": 0.20,
@@ -59,14 +73,28 @@ WEIGHTS_V28 = {
     "GK": {"output": 0.00, "impact": 0.10, "defence": 0.35, "minutes": 0.20,
            "opposition": 0.10, "team_level": 0.25},
 }
-# v3: each line's own actions take weight from team level, the stand-in until now
-WEIGHTS = {
+# v3.0, kept for comparison: defenders on defensive action counts
+WEIGHTS_V30 = {
     "ATT": {"output": 0.35, "creation": 0.10, "impact": 0.10, "minutes": 0.20,
             "opposition": 0.15, "team_level": 0.10},
     "MID": {"output": 0.20, "creation": 0.15, "impact": 0.10, "defence": 0.05,
             "defending": 0.10, "minutes": 0.20, "opposition": 0.10, "team_level": 0.10},
     "DEF": {"output": 0.05, "creation": 0.05, "impact": 0.10, "defence": 0.15,
             "defending": 0.20, "minutes": 0.20, "opposition": 0.10, "team_level": 0.15},
+    "GK": {"impact": 0.05, "defence": 0.20, "goalkeeping": 0.25, "minutes": 0.20,
+           "opposition": 0.10, "team_level": 0.20},
+}
+# v3.1: defenders on duel success, possession-adjusted actions, shot prevention, errors and
+# the ball; midfielders get a little of the same
+WEIGHTS = {
+    "ATT": {"output": 0.35, "creation": 0.10, "impact": 0.10, "minutes": 0.20,
+            "opposition": 0.15, "team_level": 0.10},
+    "MID": {"output": 0.20, "creation": 0.15, "impact": 0.10, "defence": 0.05,
+            "defending": 0.05, "duels": 0.05, "on_ball": 0.05, "minutes": 0.15,
+            "opposition": 0.10, "team_level": 0.10},
+    "DEF": {"output": 0.05, "impact": 0.10, "defence": 0.10, "duels": 0.15, "defending": 0.05,
+            "prevention": 0.10, "errors": 0.05, "on_ball": 0.10, "minutes": 0.15,
+            "opposition": 0.05, "team_level": 0.10},
     "GK": {"impact": 0.05, "defence": 0.20, "goalkeeping": 0.25, "minutes": 0.20,
            "opposition": 0.10, "team_level": 0.20},
 }
@@ -81,7 +109,17 @@ OUTPUT_MIX = {"ATT": (1.0, 0.75), "MID": (1.0, 1.0), "DEF": (1.0, 1.0), "GK": (0
 # season on Juan Iglesias, and one Hoffenheim season on Wouter Burger)
 K_GAMES = 30.0  # shrinkage for impact and defence, in full games
 TEAM_Z_CAP = 2.5
-TEAM_SHARED = ("impact", "defence")
+TEAM_SHARED = ("impact", "defence", "prevention")
+# typical spreads of the stats blended inside a component, so a pass share (spread ~0.05)
+# and carries per 90 (~1) count alike; the component itself is then scored by position
+SPREAD = {"tackle_pct": 0.12, "aerial_pct": 0.12, "duel_pct": 0.08, "pass_pct": 0.05,
+          "long_pct": 0.10, "cross_pct": 0.10, "prog_carries90": 1.0, "key_passes90": 0.4}
+DUELS = {"CB": {"tackle_pct": 0.35, "aerial_pct": 0.35, "duel_pct": 0.30},
+         "FB": {"tackle_pct": 0.45, "aerial_pct": 0.15, "duel_pct": 0.40},
+         "MID": {"tackle_pct": 0.40, "aerial_pct": 0.20, "duel_pct": 0.40}}
+ON_BALL = {"CB": {"pass_pct": 0.35, "long_pct": 0.35, "prog_carries90": 0.30},
+           "FB": {"cross_pct": 0.25, "key_passes90": 0.25, "prog_carries90": 0.30, "pass_pct": 0.20},
+           "MID": {"pass_pct": 0.50, "prog_carries90": 0.50}}
 # A position's spread can't be much tighter than its line's: defensive midfielders barely
 # score, so four goals and eight assists read as +4 spreads (Burger) without this floor
 LINE_FLOOR = 0.75
@@ -172,12 +210,37 @@ def components(f: pd.DataFrame) -> pd.DataFrame:
         blend = (XG_BLEND * cover).where(x_out.notna(), 0)
         f["output"] = (1 - blend) * f["output"] + blend * x_out.fillna(0)
     f["creation"] = col("key_passes90") + 3 * col("big_chances90") + 0.2 * col("prog_carries90")
-    f["defending"] = (col("tackles_won90") + col("interceptions90") + 0.5 * col("recoveries90")
-                      + 0.5 * col("aerials_won90") + 0.3 * col("clearances90"))
+    f["defending"] = (col("padj_interceptions90") + 0.5 * col("padj_recoveries90")
+                      + 0.5 * col("padj_tackles90"))
+    kind = f["group"].map(lambda g: g if g in ("CB", "FB") else "MID")
+    f["duels"] = _blend(f, kind, DUELS)
+    f["on_ball"] = _blend(f, kind, ON_BALL)
+    f["prevention"] = col("prevention90")
+    f["errors"] = -col("errors90")
     f["goalkeeping"] = col("goals_prevented90").where(f["group"] == "GK")
     f["expert"] = col("expert_raw")
     f["minutes"] = 0.5 * f["share_best"] + 0.5 * f["share_1y"]
     return f
+
+
+def _blend(f: pd.DataFrame, kind: pd.Series, mixes: dict) -> pd.Series:
+    """A weighted average of stats in typical spreads, by position kind; stats he has no
+    data for drop out and the rest share their weight. NaN when he has none of them."""
+    out = pd.Series(np.nan, index=f.index)
+    for k, mix in mixes.items():
+        m = (kind == k).to_numpy()
+        if not m.any():
+            continue
+        num, den = np.zeros(m.sum()), np.zeros(m.sum())
+        for c, w in mix.items():
+            if c not in f:
+                continue
+            v = f.loc[m, c].to_numpy(float) / SPREAD[c]
+            ok = ~np.isnan(v)
+            num += np.where(ok, w * np.nan_to_num(v), 0)
+            den += np.where(ok, w, 0)
+        out[m] = np.where(den > 0, num / np.where(den > 0, den, 1), np.nan)
+    return out
 
 
 def _pct(ref: np.ndarray, x: np.ndarray) -> np.ndarray:

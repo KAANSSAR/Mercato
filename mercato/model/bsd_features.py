@@ -19,22 +19,67 @@ from mercato.model.features import RECENCY, YEARS
 
 K_MINUTES = 900.0   # shrinkage, as for goals and assists
 MIN_MINUTES = 450   # fewer weighted minutes than this and a BSD stat says nothing yet
+# per 90. padj_*: defensive actions scaled to how much of the ball the opponent had (a
+# defender at a side that dominates the ball gets fewer chances to make them); prevention:
+# the xG the opponent usually makes minus what it made with him on, shared with his team
 STATS = ["xg", "xa", "key_passes", "big_chances", "prog_carries", "tackles_won",
-         "interceptions", "recoveries", "aerials_won", "clearances", "goals_prevented"]
+         "interceptions", "recoveries", "aerials_won", "clearances", "goals_prevented",
+         "padj_tackles", "padj_interceptions", "padj_recoveries", "errors", "blocks",
+         "prevention"]
 XG_STATS = ("xg", "xa")
+# stats only matches re-pulled for model v3.1 have (stats_v 2); unknown, not 0, before that
+V2_STATS = ("errors", "blocks")
+NAN_OK = XG_STATS + V2_STATS + ("goals_prevented", "prevention")
+# success rates: (made, tried, shrinkage in attempts). How well he defends, not how often he
+# has to: StatsBomb's tackle against dribbled-past share, aerial and duel win shares, and the
+# passing a market that pays for ball-playing defenders looks at
+RATIOS = {
+    "tackle_pct": ("tackles", "dribbled_past", 15),
+    "aerial_pct": ("aerials_won", "aerials_lost", 20),
+    "duel_pct": ("duels_won", "duels_lost", 40),
+    "pass_pct": ("passes_accurate", "passes", 300),
+    "long_pct": ("long_balls_accurate", "long_balls", 40),
+    "cross_pct": ("crosses_accurate", "crosses", 20),
+}
+TOTAL_DEN = ("pass_pct", "long_pct", "cross_pct")  # tried is the total, not the failures
+MIN_TRIED = 3
+K_STAT = {"prevention": 1800.0, "errors": 1800.0}  # shared with the team, or rare: shrink harder
+PADJ_CAP = (0.5, 2.0)  # a 25% possession opponent halves his actions, a 75% one doubles them
+NEW_COLS = ["duels_won", "duels_lost", "aerials_lost", "dribbled_past", "tackles", "passes",
+            "passes_accurate", "long_balls", "long_balls_accurate", "crosses",
+            "crosses_accurate", "errors_shot", "errors_goal", "blocks"]
 
 
 def load_bsd(conn) -> pd.DataFrame:
-    """One row per player per match, keyed by the Transfermarkt player id the model uses."""
-    sql = """
-        select i.tm_player_id as player_id, e.kickoff as date, b.minutes,
-               b.xg, b.xa, b.key_passes,
-               b.big_chances, b.prog_carries, b.tackles_won, b.interceptions,
-               b.recoveries, b.aerials_won, b.clearances, b.goals_prevented,
+    """One row per player per match, keyed by the Transfermarkt player id the model uses,
+    with his team's share of the ball (from touches), the xG it conceded and what the
+    opponent usually makes."""
+    sql = f"""
+        with team as (
+            select bsd_event_id, bsd_team_id, sum(touches) as t from bsd_player_match
+            group by 1, 2),
+        poss as (
+            select bsd_event_id, bsd_team_id, t / nullif(sum(t) over (partition by bsd_event_id), 0)
+                   as share from team),
+        xgf as (
+            select season, home_bsd_id as team, home_xg as xg from bsd_events where home_xg is not null
+            union all
+            select season, away_bsd_id, away_xg from bsd_events where away_xg is not null),
+        attack as (select season, team, avg(xg) as xgf from xgf group by 1, 2)
+        select i.tm_player_id as player_id, e.kickoff as date, b.minutes, e.stats_v,
+               b.xg, b.xa, b.key_passes, b.big_chances, b.prog_carries, b.tackles_won,
+               b.interceptions, b.recoveries, b.aerials_won, b.clearances, b.goals_prevented,
+               {", ".join("b." + c for c in NEW_COLS)},
+               p.share as team_poss,
+               case when b.bsd_team_id = e.home_bsd_id then e.away_xg else e.home_xg end as xga,
+               a.xgf as opp_xgf,
                (e.home_xg is not null or e.away_xg is not null) as has_xg
         from bsd_player_match b
         join bsd_events e using (bsd_event_id)
         join id_map i on i.mercato_id = b.mercato_id
+        left join poss p on p.bsd_event_id = b.bsd_event_id and p.bsd_team_id = b.bsd_team_id
+        left join attack a on a.season = e.season and a.team =
+            case when b.bsd_team_id = e.home_bsd_id then e.away_bsd_id else e.home_bsd_id end
         where i.tm_player_id is not null and b.minutes > 0"""
     with conn.cursor() as cur:
         cur.execute(sql)
@@ -52,28 +97,51 @@ def load_expert(conn) -> pd.DataFrame:
         return pd.DataFrame(cur.fetchall(), columns=["player_id", "expert_raw"])
 
 
+def _num(df: pd.DataFrame, c: str) -> pd.Series:
+    return pd.to_numeric(df[c], errors="coerce") if c in df else pd.Series(np.nan, index=df.index)
+
+
 def prepare_bsd(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"], utc=True).dt.tz_localize(None).astype("datetime64[ns]")
-    for c in STATS:
-        df[c] = pd.to_numeric(df.get(c), errors="coerce")
+    v2 = _num(df, "stats_v").fillna(1).to_numpy() >= 2
+    for c in NEW_COLS:  # empty means none in a re-pulled match, unknown in an older one
+        df[c] = _num(df, c).fillna(0.0).where(v2)
     has = df.get("has_xg", pd.Series(False, index=df.index)).fillna(False).astype(bool)
+    df["has_xg"] = has
+    for c in ["xg", "xa", "key_passes", "big_chances", "prog_carries", "tackles_won",
+              "interceptions", "recoveries", "aerials_won", "clearances", "goals_prevented"]:
+        df[c] = _num(df, c)
     for c in XG_STATS:  # empty in a match with an xG feed means none
         df.loc[has & df[c].isna(), c] = 0.0
-    df["has_xg"] = has
-    # counting stats: empty means none
-    for c in STATS:
-        if c not in XG_STATS and c != "goals_prevented":
-            df[c] = df[c].fillna(0.0)
-    df["minutes"] = pd.to_numeric(df["minutes"], errors="coerce").fillna(0.0)
+    for c in ["key_passes", "big_chances", "prog_carries", "tackles_won", "interceptions",
+              "recoveries", "aerials_won", "clearances"]:
+        df[c] = df[c].fillna(0.0)
+    # possession: the opponent's share of the touches; without it, no adjustment
+    opp = 1 - _num(df, "team_poss")
+    factor = (0.5 / opp.where(opp > 0)).clip(*PADJ_CAP).fillna(1.0)
+    for c, src in (("padj_tackles", "tackles_won"), ("padj_interceptions", "interceptions"),
+                   ("padj_recoveries", "recoveries")):
+        df[c] = df[src] * factor
+    df["errors"] = df["errors_shot"] + 3 * df["errors_goal"]
+    # shot prevention: what the opponent usually makes, minus what it made in this match
+    # (scaled by his minutes, so per 90 it's the minute-weighted average over his matches)
+    df["prevention"] = (_num(df, "opp_xgf") - _num(df, "xga")) * _num(df, "minutes").fillna(0) / 90
+    if "tackles" in df:  # tackles tried: the total when BSD sends it, else the ones won
+        df["tackles"] = df["tackles"].where(df["tackles"] > 0, df["tackles_won"].where(v2))
+    df["minutes"] = _num(df, "minutes").fillna(0.0)
+    for c in STATS + NEW_COLS:
+        if c not in df:
+            df[c] = np.nan
     return df[df["minutes"] > 0].sort_values(["player_id", "date"]).reset_index(drop=True)
 
 
 def window_features(rows: pd.DataFrame, bsd: pd.DataFrame, gm: dict | None = None,
                     recency: tuple = RECENCY) -> tuple[pd.DataFrame, dict]:
     """bsd_minutes_w (weighted minutes with BSD stats), xg_minutes_w (with an xG feed) and
-    <stat>90 for each stat, shrunk towards the position average. gm carries the position
-    averages from the reference pool so later frames use the same yardstick."""
+    <stat>90 for each stat, shrunk towards the position average, and each success rate in
+    RATIOS, shrunk by attempts. gm carries the position averages from the reference pool so
+    later frames use the same yardstick."""
     pids = bsd["player_id"].to_numpy()
     spans = {}
     if len(pids):
@@ -88,6 +156,14 @@ def window_features(rows: pd.DataFrame, bsd: pd.DataFrame, gm: dict | None = Non
     mw, xw = np.zeros(n), np.zeros(n)
     tot = {c: np.zeros(n) for c in STATS}
     base = {c: np.zeros(n) for c in STATS}  # minutes behind each stat (some can be missing)
+    made_v, tried_v = {}, {}
+    for r, (a, b, _) in RATIOS.items():
+        made = bsd[a].to_numpy(float)
+        other = bsd[b].to_numpy(float)
+        made_v[r] = made
+        tried_v[r] = other if r in TOTAL_DEN else made + other
+    made_t = {r: np.zeros(n) for r in RATIOS}
+    tried_t = {r: np.zeros(n) for r in RATIOS}
     for i, (pid, as_of) in enumerate(zip(rows["player_id"], pd.to_datetime(rows["as_of"]))):
         s, e = spans.get(pid, (0, 0))
         if e <= s:
@@ -107,6 +183,11 @@ def window_features(rows: pd.DataFrame, bsd: pd.DataFrame, gm: dict | None = Non
             ok = ~np.isnan(v)
             tot[c][i] = (v[ok] * w[ok]).sum()
             base[c][i] = m[ok].sum()
+        for r in RATIOS:
+            a, b = made_v[r][s + lo:s + hi], tried_v[r][s + lo:s + hi]
+            ok = ~np.isnan(a) & ~np.isnan(b)
+            made_t[r][i] = (a[ok] * w[ok]).sum()
+            tried_t[r][i] = (b[ok] * w[ok]).sum()
     out = pd.DataFrame({"bsd_minutes_w": mw, "xg_minutes_w": xw}, index=rows.index)
     raw = {c: np.divide(tot[c] * 90, base[c], out=np.full(n, np.nan), where=base[c] > 0)
            for c in STATS}
@@ -118,8 +199,19 @@ def window_features(rows: pd.DataFrame, bsd: pd.DataFrame, gm: dict | None = Non
             gm[c] = {g: float(np.average(raw[c][ok & (groups == g)],
                                          weights=base[c][ok & (groups == g)]))
                      for g in set(groups) if (ok & (groups == g)).any()}
+        for r in RATIOS:  # pooled success rate in each position
+            ok = tried_t[r] >= MIN_TRIED
+            gm[r] = {g: float(made_t[r][ok & (groups == g)].sum() / tried_t[r][ok & (groups == g)].sum())
+                     for g in set(groups)
+                     if (ok & (groups == g)).any() and tried_t[r][ok & (groups == g)].sum() > 0}
     for c in STATS:
+        k = K_STAT.get(c, K_MINUTES)
         prior = np.array([gm.get(c, {}).get(g, np.nan) for g in groups])
-        shrunk = (base[c] * np.nan_to_num(raw[c]) + K_MINUTES * prior) / (base[c] + K_MINUTES)
+        shrunk = (base[c] * np.nan_to_num(raw[c]) + k * prior) / (base[c] + k)
         out[f"{c}90"] = np.where(base[c] >= MIN_MINUTES, shrunk, np.nan)
+    for r, (_, _, k) in RATIOS.items():
+        # a few attempts say little: pulled towards his position's rate by k attempts
+        prior = np.array([gm.get(r, {}).get(g, np.nan) for g in groups])
+        rate = (made_t[r] + k * prior) / (tried_t[r] + k)
+        out[r] = np.where(tried_t[r] >= MIN_TRIED, rate, np.nan)
     return out, gm

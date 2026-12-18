@@ -109,3 +109,82 @@ def test_expert_variant_uses_the_expert_rating(worlds):
     q0 = truth.loc[rich["values"]["player_id"], "q"].to_numpy()
     assert (np.corrcoef(ex["rating"], q)[0, 1]
             >= np.corrcoef(rich["values"]["rating"], q0)[0, 1] - 0.01)
+
+
+def test_rates_are_shrunk_by_attempts_and_older_matches_count_as_unknown():
+    from mercato.model.bsd_features import prepare_bsd, window_features
+    t = pd.Timestamp("2026-06-30")
+    rows = pd.DataFrame({"player_id": [1, 2, 3], "as_of": t, "group": "CB"})
+    day = [t - pd.Timedelta(days=7 * i + 1) for i in range(10)]
+    bsd = prepare_bsd(pd.DataFrame({
+        "player_id": [1] * 10 + [2] * 10 + [3] * 10, "date": day * 3, "minutes": 90,
+        "stats_v": [2] * 20 + [1] * 10,  # 3's matches were pulled before the new stats
+        "aerials_won": [4] * 10 + [1] * 10 + [5] * 10, "aerials_lost": [1] * 10 + [4] * 10 + [0] * 10,
+        "has_xg": True}))
+    f, gm = window_features(rows, bsd)
+    assert gm["aerial_pct"]["CB"] == pytest.approx(0.5)
+    assert 0.5 < f.loc[0, "aerial_pct"] < 0.8 and 0.2 < f.loc[1, "aerial_pct"] < 0.5
+    assert np.isnan(f.loc[2, "aerial_pct"])  # unknown, not 100% from zero losses
+
+
+def test_possession_adjustment_and_prevention():
+    from mercato.model.bsd_features import prepare_bsd
+    b = prepare_bsd(pd.DataFrame({
+        "player_id": [1, 2], "date": pd.Timestamp("2026-01-01"), "minutes": [90, 45], "stats_v": 2,
+        "interceptions": [4, 4], "team_poss": [0.75, 0.25], "opp_xgf": [1.5, 1.5], "xga": [0.5, 2.5],
+        "has_xg": True}))
+    # the opponent at 25% of the ball doubles his four interceptions; at 75%, two thirds
+    assert b["padj_interceptions"].tolist() == pytest.approx([8.0, 4 * 0.5 / 0.75])
+    assert list(b["prevention"]) == [1.0, -0.5]  # 1 xG better over 90; 1 xG worse over 45
+
+
+def test_extra_stats_read_bsd_names_and_report_coverage():
+    from mercato.jobs import bsd_matches
+    r = {"player_id": 9, "team_id": 1, "minutes_played": 90, "duel_won": 7, "challenge_lost": 2,
+         "accurate_pass": 51, "total_pass": 60}
+    (row,) = bsd_matches.player_rows(1, [r], {}, {})
+    assert (row["duels_won"], row["dribbled_past"], row["passes"]) == (7, 2, 60)
+    assert row["errors_goal"] == 0  # left out by BSD when zero
+    cov = bsd_matches.coverage([r])
+    assert cov["duels_won"] == 1.0 and cov["aerials_lost"] == 0.0
+
+
+def test_busy_defenders_at_weak_sides_no_longer_win(worlds):
+    """Defenders at weak sides make more tackles and interceptions but win fewer duels and
+    concede more: v3.1 should rank defenders by quality better than the counting v3.0."""
+    from mercato.model.bsd_features import prepare_bsd
+    from mercato.model.rating import WEIGHTS_V30
+    from mercato.model.train import current_rows
+    from mercato.model.value import fit, prepare
+    d, truth, *_ = worlds
+    rng = np.random.default_rng(5)
+    b = d.bsd.copy()
+    q = truth.loc[b["player_id"], "q"].to_numpy()
+    club_q = truth.loc[b["player_id"], "current_club_id"].map(
+        truth.groupby("current_club_id")["q"].mean()).to_numpy()
+    busy = np.exp(-0.8 * club_q)  # weak sides defend more
+    n = len(b)
+    b["stats_v"] = 2
+    b["interceptions"] = rng.poisson(2.0 * busy)
+    b["tackles_won"] = rng.poisson(2.0 * busy)
+    win = 1 / (1 + np.exp(-(0.2 + 0.8 * q)))
+    b["duels_won"] = rng.binomial(10, win)
+    b["duels_lost"] = 10 - b["duels_won"]
+    b["aerials_won"] = rng.binomial(4, win)
+    b["aerials_lost"] = 4 - b["aerials_won"]
+    b["tackles"] = rng.binomial(3, win) + 1
+    b["dribbled_past"] = rng.binomial(3, 1 - win)
+    b["passes"] = 50
+    b["passes_accurate"] = rng.binomial(50, 0.75 + 0.1 * win)
+    b["team_poss"] = 1 / (1 + np.exp(-club_q))
+    b["opp_xgf"] = 1.3
+    b["xga"] = np.clip(rng.normal(1.3 - 0.4 * club_q - 0.2 * q, 0.5, n), 0, None)
+    d.bsd = prepare_bsd(b)
+    d._prepared = None
+    prep = prepare(d, current_rows(d), min_test_moves=30)
+
+    def corr(weights):
+        v = fit(prep, weights=weights, verbose=False)["values"]
+        v = v[(v["group"] == "CB") & (v["minutes_best"] >= 900)]
+        return np.corrcoef(v["rating"], truth.loc[v["player_id"], "q"])[0, 1]
+    assert corr(None) > corr(WEIGHTS_V30)

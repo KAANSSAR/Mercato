@@ -53,6 +53,44 @@ def event_row(e: dict, league: str, season: int, clubs: dict[int, int], stats: d
             "home_xg": side_xg(stats, "home"), "away_xg": side_xg(stats, "away"), "xg_estimated": stats.get("xg_estimated")}
 
 
+# BSD's per-player stats beyond the basics, by the names BSD uses (they follow SofaScore's,
+# in snake case); the first name present wins. BSD leaves a stat out when it is zero, so a
+# missing name reads as 0 for a player who played, and coverage() shows if a name is wrong.
+EXTRA = {
+    "duels_won": ("duel_won",),
+    "duels_lost": ("duel_lost",),
+    "aerials_lost": ("aerial_lost",),
+    "dribbled_past": ("challenge_lost", "dribbled_past"),
+    "tackles": ("total_tackle", "tackles"),
+    "passes": ("total_pass",),
+    "passes_accurate": ("accurate_pass",),
+    "long_balls": ("total_long_balls",),
+    "long_balls_accurate": ("accurate_long_balls",),
+    "crosses": ("total_cross",),
+    "crosses_accurate": ("accurate_cross",),
+    "errors_shot": ("error_lead_to_a_shot", "error_lead_to_shot"),
+    "errors_goal": ("error_lead_to_a_goal", "error_lead_to_goal"),
+    "blocks": ("outfielder_block", "blocked_shot"),
+}
+STATS_V = 2  # matches pulled with EXTRA
+
+
+def extra(r: dict) -> dict:
+    out = {}
+    for col, keys in EXTRA.items():
+        v = next((r[k] for k in keys if k in r), None)
+        out[col] = whole(v) if v is not None else (0 if r.get("minutes_played") else None)
+    return out
+
+
+def coverage(rows: list[dict]) -> dict:
+    """For each EXTRA column, the share of rows where BSD actually sent one of its names:
+    a name that never turns up is probably wrong rather than always zero."""
+    n = len(rows) or 1
+    return {col: round(sum(any(k in r for k in keys) for r in rows) / n, 2)
+            for col, keys in EXTRA.items()}
+
+
 def player_rows(event_id: int, rows: list[dict], players: dict[int, int], clubs: dict[int, int]) -> list[dict]:
     out = []
     for r in rows:
@@ -76,7 +114,7 @@ def player_rows(event_id: int, rows: list[dict], players: dict[int, int], clubs:
                     "aerials_won": whole(r.get("aerial_won")),
                     "clearances": whole(r.get("total_clearance")),
                     "saves": whole(r.get("saves")), "touches": whole(r.get("touches")),
-                    "goals_prevented": num(r.get("goals_prevented"))})
+                    "goals_prevented": num(r.get("goals_prevented")), **extra(r)})
     return out
 
 
@@ -121,10 +159,11 @@ def run(conn, api: Bsd, seasons: list[int], leagues_wanted: list[str] | None = N
                 for e in sorted(todo, key=lambda e: e["event_date"]):
                     ps = api.get(f"events/{e['id']}/player-stats/")
                     st = api.get(f"events/{e['id']}/stats/") if shots else {}
-                    upsert(conn, "bsd_events", [{**event_row(e, code, season, clubs, st), "shots_pulled": shots}],
+                    upsert(conn, "bsd_events", [{**event_row(e, code, season, clubs, st), "shots_pulled": shots,
+                                                 "stats_v": STATS_V}],
                            ["bsd_event_id"],
                            update=["home_goals", "away_goals", "home_xg", "away_xg", "xg_estimated",
-                                   "home_club_id", "away_club_id"])
+                                   "home_club_id", "away_club_id", "stats_v"])
                     pr = player_rows(e["id"], ps.get("player_stats") or [], players, clubs)
                     sr = shot_rows(e["id"], st.get("shotmap") or [], players)
                     rows_written += upsert(conn, "bsd_player_match", pr, ["bsd_event_id", "bsd_player_id"],
@@ -146,6 +185,41 @@ def run(conn, api: Bsd, seasons: list[int], leagues_wanted: list[str] | None = N
     conn.commit()
     return {"matches_pulled": pulled, "rows_written": rows_written, "requests": api.requests_made,
             "stopped": stopped}
+
+
+def repull_stats(conn, api: Bsd, first_season: int) -> dict:
+    """Player stats again for matches pulled before EXTRA existed, newest first, back to
+    first_season (one request a match). Reports how often each new stat turned up, and the
+    names BSD sent in the first row, so a wrong name is caught on the first day."""
+    from mercato.db import upsert
+
+    with conn.cursor() as cur:
+        cur.execute("select bsd_team_id, id from clubs where bsd_team_id is not null")
+        clubs = dict(cur.fetchall())
+        cur.execute("select bsd_player_id, mercato_id from id_map where bsd_player_id is not null")
+        players = dict(cur.fetchall())
+        cur.execute("""select bsd_event_id from bsd_events where stats_v < %s and season >= %s
+                       order by season desc, kickoff desc""", (STATS_V, first_season))
+        todo = [r[0] for r in cur.fetchall()]
+    pulled, seen, sample, stopped = 0, [], None, None
+    try:
+        for eid in todo:
+            raw = api.get(f"events/{eid}/player-stats/").get("player_stats") or []
+            if raw and sample is None:
+                sample = sorted(raw[0])
+            if len(seen) < 2000:
+                seen += [r for r in raw if r.get("minutes_played")]
+            pr = player_rows(eid, raw, players, clubs)
+            upsert(conn, "bsd_player_match", pr, ["bsd_event_id", "bsd_player_id"],
+                   update=[c for c in (pr[0] if pr else {}) if c not in ("bsd_event_id", "bsd_player_id")])
+            with conn.cursor() as cur:
+                cur.execute("update bsd_events set stats_v = %s where bsd_event_id = %s", (STATS_V, eid))
+            conn.commit()
+            pulled += 1
+    except BudgetExceeded as e:
+        stopped = str(e)
+    return {"matches": pulled, "left": len(todo) - pulled, "coverage": coverage(seen),
+            "bsd_names": sample, "requests": api.requests_made, "stopped": stopped}
 
 
 def backfill_shots(conn, api: Bsd) -> dict:
