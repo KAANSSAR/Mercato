@@ -1,7 +1,7 @@
 """Match logs and shots for the top five from Bzzoiro Sports Data (BSD).
 
 For every finished league match not pulled yet: per-player stats (minutes, rating, goals,
-xG, xA, xGOT and ~70 more, kept whole in jsonb) and every shot with position and xG.
+xG, xA, xGOT and the tackles, carries and saves the model uses) and every shot with position and xG.
 Two requests a match, so a full season of the five leagues is ~3,500 and today's
 matches are a handful. Players link through id_map.bsd_player_id (jobs/bsd_squads.py).
 
@@ -14,8 +14,6 @@ their shots later, by backfill_shots, once everything essential is in (jobs/bsd_
 """
 
 import argparse
-
-from psycopg.types.json import Jsonb
 
 from mercato.config import CURRENT_SEASON
 from mercato.sources.bsd import Bsd, BudgetExceeded, league_seasons, top5_leagues
@@ -67,7 +65,18 @@ def player_rows(event_id: int, rows: list[dict], players: dict[int, int], clubs:
                     "goals": whole(r.get("goals")), "assists": whole(r.get("goal_assist")),
                     "xg": num(r.get("expected_goals")), "xa": num(r.get("expected_assists")),
                     "xgot": num(r.get("expected_goals_on_target")), "shots": whole(r.get("total_shots")),
-                    "key_passes": whole(r.get("key_pass")), "stats": Jsonb(r)})
+                    "key_passes": whole(r.get("key_pass")),
+                    # only what the model and the site use (the whole payload filled the free
+                    # database: migration 023)
+                    "big_chances": whole(r.get("big_chance_created")),
+                    "prog_carries": whole(r.get("progressive_ball_carries_count")),
+                    "tackles_won": whole(r.get("won_tackle")),
+                    "interceptions": whole(r.get("interception")),
+                    "recoveries": whole(r.get("ball_recovery")),
+                    "aerials_won": whole(r.get("aerial_won")),
+                    "clearances": whole(r.get("total_clearance")),
+                    "saves": whole(r.get("saves")), "touches": whole(r.get("touches")),
+                    "goals_prevented": num(r.get("goals_prevented"))})
     return out
 
 

@@ -1,5 +1,4 @@
 import datetime as dt
-import json
 
 import httpx
 import pytest
@@ -122,7 +121,7 @@ def test_match_rows():
     assert ev["home_club_id"] == 101 and ev["away_club_id"] is None and ev["home_xg"] == 1.9
     (pr,) = bsd_matches.player_rows(e["id"], [PLAYER_STAT, {"team_id": 12}], {852: 1}, {12: 101})
     assert (pr["mercato_id"], pr["club_id"], pr["minutes"], pr["xg"], pr["xgot"]) == (1, 101, 90, 0.3586, 1.1531)
-    assert json.loads(json.dumps(pr["stats"].obj))["touches"] == 24
+    assert pr["touches"] == 24 and "stats" not in pr
     (sh,) = bsd_matches.shot_rows(e["id"], st["shotmap"], {852: 1})
     assert (sh["x"], sh["y"], sh["goal_x"], sh["result"], sh["mercato_id"]) == (88.1, 45.0, 50.5, "goal", 1)
 

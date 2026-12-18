@@ -29,14 +29,8 @@ def load_bsd(conn) -> pd.DataFrame:
     sql = """
         select i.tm_player_id as player_id, e.kickoff as date, b.minutes,
                b.xg, b.xa, b.key_passes,
-               (b.stats->>'big_chance_created')::float as big_chances,
-               (b.stats->>'progressive_ball_carries_count')::float as prog_carries,
-               (b.stats->>'won_tackle')::float as tackles_won,
-               (b.stats->>'interception')::float as interceptions,
-               (b.stats->>'ball_recovery')::float as recoveries,
-               (b.stats->>'aerial_won')::float as aerials_won,
-               (b.stats->>'total_clearance')::float as clearances,
-               (b.stats->>'goals_prevented')::float as goals_prevented,
+               b.big_chances, b.prog_carries, b.tackles_won, b.interceptions,
+               b.recoveries, b.aerials_won, b.clearances, b.goals_prevented,
                (e.home_xg is not null or e.away_xg is not null) as has_xg
         from bsd_player_match b
         join bsd_events e using (bsd_event_id)
