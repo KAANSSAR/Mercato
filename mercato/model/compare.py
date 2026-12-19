@@ -44,6 +44,9 @@ def named(kw: dict) -> dict:
 
 V2_VARIANTS = {
     "v3.5 transfer": {},
+    "v3.5 transfer, no shrink": {"shrink": False},
+    "v3.4-style transfer": {"shrink": False, "market_rounds": 3},
+    "one-shot transfer": {"shrink": False, "market_rounds": 0},
     "v3.5 performance": {"market": False},
     "v3.5 expert": {"weights": "expert"},
     "v3.1 performance": {"weights": "v3.1", "market": False},
@@ -85,7 +88,8 @@ def main():
     for name, v in values.items():
         v = v.assign(name=v["player_id"].map(names))
         c = v2.check(v)
-        summary[name] = {"rank agreement": c["rank_agreement"], "median gap": c["median_gap"],
+        summary[name] = {"rank agreement": c["rank_agreement"], "typical miss": c["typical_miss"],
+                         "median gap": c["median_gap"],
                          "beyond ±50%": c["beyond_50pct"],
                          **{f"{ln} rank / gap": f"{x['rank_agreement']} / {x['median_gap']}"
                             for ln, x in c["by_line"].items()}}
@@ -106,7 +110,8 @@ def main():
         print("\npreparing backtest ...", flush=True)
         bprep = v2.prepare(d, rows, t0)
         for name, kw in V2_VARIANTS.items():
-            if kw.get("weights") == "expert":  # expert ratings are today's only: same as pure
+            if kw.get("weights") == "expert" or "transfer," in name or "-style" in name \
+                    or "one-shot" in name:  # expert ratings are today's only: same as pure
                 continue
             print(f"\nbacktest {name}:")
             print(json.dumps(v2.backtest(d, names=names, prep=bprep, **named(kw)), indent=2,

@@ -223,9 +223,10 @@ def _ols_x(li: np.ndarray, line: np.ndarray) -> np.ndarray:
 
 def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         additive: bool = True, method: str = "projection", prefs: str = "market",
-        age_curve: bool = False, market: bool = True, verbose: bool = True) -> dict:
+        age_curve: bool = False, market: bool = True, market_rounds: int = MARKET_ROUNDS,
+        shrink: bool = True, verbose: bool = True) -> dict:
     """market: transfer value (the market's league, club, UCL and age terms on top);
-    False: performance value."""
+    False: performance value. shrink (transfer value only): see value()."""
     """method projection (v2.3): projected performance over six years, discounted.
     method curve (v2.2): rating and age through a curve learned from fees."""
     assert scale in SCALES, scale
@@ -298,7 +299,8 @@ def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
 
     result["band"] = band
     if result.get("market"):
-        refine_market(pool, result)
+        result["shrink"] = shrink
+        refine_market(pool, result, market_rounds)
     # for reference only: v2 values players, it doesn't predict fees
     metrics |= {"fee_mdape_test": mdape(np.exp(log_te), actual),
                 "naive_fee_mdape": mdape(np.full(len(actual), np.exp(np.median(y[tr | va]))),
@@ -470,6 +472,19 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
         logs[m] = np.column_stack([to_eur(x + lo), to_eur(x), to_eur(x + hi)])
         # local slope of the scale at each player, so the drivers are in euros
         slope[m] = (to_eur(x + 0.05) - to_eur(x - 0.05)) / 0.1
+    if result.get("shrink"):
+        # transfer value is a best guess at a price: the player Mercato ranks first in his
+        # line isn't, on average, the most expensive (no ranking agrees perfectly), so pull
+        # each line towards its middle by how well Mercato's order matches the market's.
+        # Without it the top 5% came out 21% over and the bottom half 22% under (v3.5)
+        for m in parts:
+            r = reg & m
+            if r.sum() < 20:
+                continue
+            y = np.log(v.loc[r, "tm_value"].to_numpy(float))
+            rho = float(np.clip(np.corrcoef(logs[r, 1], y)[0, 1], 0.3, 1.0))
+            mid = float(np.median(y))
+            logs[m] = mid + rho * (logs[m] - mid)
     v["p10"], v["p50"], v["p90"] = np.exp(logs[:, 0]), np.exp(logs[:, 1]), np.exp(logs[:, 2])
     cap = result["cap"]
     v["capped"] = v["p50"] > cap
@@ -551,6 +566,8 @@ def check(v: pd.DataFrame, names: dict | None = None, show: int = 8) -> dict:
            "rank_agreement": round(float(spearmanr(r["p50"], r["tm_value"])[0]), 3),
            "median_gap": f"{ratio.median() - 1:+.0%}",
            "beyond_50pct": f"{far.mean():.0%}",
+           # the one number to judge transfer value by: how far off a typical regular is
+           "typical_miss": f"{np.exp(np.median(np.abs(np.log(ratio)))) - 1:.0%}",
            "by_line": {}}
     for ln in ("ATT", "MID", "DEF", "GK"):
         m = r["line"] == ln
