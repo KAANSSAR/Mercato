@@ -82,7 +82,7 @@ from mercato.model.train import (
 )
 from mercato.sources.tm_datasets import TOP5
 
-VERSION = "v3.3"
+VERSION = "v3.4"
 # saved each week, transfer last (the site's default): (weights, market terms)
 VARIANTS = {"expert": ("expert", True), "performance": (None, False), "transfer": (None, True)}
 CURVE_PARAMS = {"max_depth": 3, "learning_rate": 0.03, "min_child_weight": 20,
@@ -107,6 +107,12 @@ MARKET_AGE_EDGES = (0, 21, 24, 27, 29, 31, 33, 99)
 MARKET_AGE_LABELS = ("21 and under", "22-24", "25-27", "28-29", "30-31", "32-33", "34+")
 MARKET_AGE_REF = 2  # 25 to 27
 MARKET_CAP = 2.0
+# elite players past 30: the market discounts them more than the rest of their age
+# (v3.3: the top 5% at 30 to 34 still came out 36% to 67% over), so the age bands from
+# 30 also get a term scaled by how elite he is, 0 at rating 60 rising to 1 at 90
+ELITE_FROM, ELITE_FULL = 60.0, 90.0
+ELITE_AGE_BANDS = (4, 5, 6)  # 30-31, 32-33, 34+
+MARKET_ROUNDS = 3  # refits against the euro prices actually produced (see fit)
 
 
 # ---------- features ----------
@@ -287,6 +293,8 @@ def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         metrics["rounds"] = best
 
     result["band"] = band
+    if result.get("market"):
+        refine_market(pool, result)
     # for reference only: v2 values players, it doesn't predict fees
     metrics |= {"fee_mdape_test": mdape(np.exp(log_te), actual),
                 "naive_fee_mdape": mdape(np.full(len(actual), np.exp(np.median(y[tr | va]))),
@@ -345,6 +353,10 @@ def _market_basis(f: pd.DataFrame, spec: dict) -> np.ndarray:
     band = np.digitize(f["age"].to_numpy(float), MARKET_AGE_EDGES[1:-1], right=True)
     cols += [(band == b).astype(float) for b in range(len(MARKET_AGE_EDGES) - 1)
              if b != MARKET_AGE_REF]
+    rating = pd.to_numeric(f["rating"], errors="coerce").to_numpy(float) if "rating" in f \
+        else np.zeros(n)
+    elite = np.clip((np.nan_to_num(rating) - ELITE_FROM) / (ELITE_FULL - ELITE_FROM), 0, 1)
+    cols += [elite * (band == b) for b in ELITE_AGE_BANDS]
     return np.column_stack(cols)
 
 
@@ -373,6 +385,26 @@ def market_terms(log_raw: np.ndarray, f: pd.DataFrame, log_tm: np.ndarray) -> di
     return spec
 
 
+def refine_market(pool: pd.DataFrame, result: dict, rounds: int = MARKET_ROUNDS) -> None:
+    """The terms are first fitted on a straight log scale, but prices come from each
+    player's rank in his line, so part of each effect is lost on the way (v3.3 left the
+    strongest clubs 17% over and 28 to 34-year-olds 10% to 18% under). Refit what's left
+    against the euro prices the scale actually produces, a few rounds."""
+    spec = result["market"]
+    for _ in range(rounds):
+        v = value(pool, result)
+        reg = regulars(v).to_numpy()
+        f = pool[reg]
+        resid = np.log(v.loc[reg, "tm_value"].to_numpy(float) / v.loc[reg, "p50"].to_numpy(float))
+        X = _market_basis(f, spec)
+        line = f["group"].map(GROUP_LINE).to_numpy()
+        X = np.column_stack([(line == ln).astype(float) for ln in LINE_NAMES] + [X])
+        step = np.linalg.lstsq(X, resid, rcond=None)[0][len(LINE_NAMES):]
+        # euros to raw units at the market's slope, and only half a step a round: the
+        # rank scale moves everyone when anyone moves
+        spec["coef"] = (np.asarray(spec["coef"]) + 0.5 * step / spec["b"]).tolist()
+
+
 def market_term(f: pd.DataFrame, spec: dict | None) -> np.ndarray:
     if not spec:
         return np.zeros(len(f))
@@ -385,7 +417,8 @@ def market_effects(spec: dict | None) -> dict:
         return {}
     c, b = np.asarray(spec["coef"]), spec["b"]
     names = ([f"league {lg}" for lg in spec["leagues"][1:]] + ["club strength +1 sd", "UCL every game"]
-             + [f"age {a}" for i, a in enumerate(MARKET_AGE_LABELS) if i != MARKET_AGE_REF])
+             + [f"age {a}" for i, a in enumerate(MARKET_AGE_LABELS) if i != MARKET_AGE_REF]
+             + [f"elite extra at {MARKET_AGE_LABELS[b]}" for b in ELITE_AGE_BANDS])
     return {n: f"{np.exp(x * b) - 1:+.0%}" for n, x in zip(names, c)}
 
 
