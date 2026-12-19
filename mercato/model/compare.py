@@ -43,9 +43,9 @@ def named(kw: dict) -> dict:
 
 
 V2_VARIANTS = {
-    "v3.4 transfer": {},
-    "v3.4 performance": {"market": False},
-    "v3.4 expert": {"weights": "expert"},
+    "v3.5 transfer": {},
+    "v3.5 performance": {"market": False},
+    "v3.5 expert": {"weights": "expert"},
     "v3.1 performance": {"weights": "v3.1", "market": False},
     "v2.8 performance": {"weights": "v2.8", "market": False},
 }
@@ -91,7 +91,7 @@ def main():
                             for ln, x in c["by_line"].items()}}
         by_name = unique_names(v).reindex(REFERENCE)
         refs[name] = by_name["p50"].map(eur)
-        if name == "v3.4 transfer":
+        if name == "v3.5 transfer":
             ratings = by_name[["rating", "age"]].round(1)
     refs["TM value"] = by_name["tm_value"].map(eur)
     refs["rating"], refs["age"] = ratings["rating"], ratings["age"]

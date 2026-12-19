@@ -82,7 +82,7 @@ from mercato.model.train import (
 )
 from mercato.sources.tm_datasets import TOP5
 
-VERSION = "v3.4"
+VERSION = "v3.5"
 # saved each week, transfer last (the site's default): (weights, market terms)
 VARIANTS = {"expert": ("expert", True), "performance": (None, False), "transfer": (None, True)}
 CURVE_PARAMS = {"max_depth": 3, "learning_rate": 0.03, "min_child_weight": 20,
@@ -112,7 +112,11 @@ MARKET_CAP = 2.0
 # 30 also get a term scaled by how elite he is, 0 at rating 60 rising to 1 at 90
 ELITE_FROM, ELITE_FULL = 60.0, 90.0
 ELITE_AGE_BANDS = (4, 5, 6)  # 30-31, 32-33, 34+
-MARKET_ROUNDS = 3  # refits against the euro prices actually produced (see fit)
+MARKET_ROUNDS = 8  # refits against the euro prices actually produced (see refine_market)
+MARKET_STEP = 0.8
+# positions inside a line the market prices differently (full-backs against centre-backs
+# share the defenders' price list; v3.4 had them 14% over and 9% under)
+MARKET_GROUPS = ("W", "AM", "DM", "FB")
 
 
 # ---------- features ----------
@@ -357,6 +361,8 @@ def _market_basis(f: pd.DataFrame, spec: dict) -> np.ndarray:
         else np.zeros(n)
     elite = np.clip((np.nan_to_num(rating) - ELITE_FROM) / (ELITE_FULL - ELITE_FROM), 0, 1)
     cols += [elite * (band == b) for b in ELITE_AGE_BANDS]
+    group = f["group"].to_numpy() if "group" in f else np.full(n, None)
+    cols += [(group == g).astype(float) for g in MARKET_GROUPS]
     return np.column_stack(cols)
 
 
@@ -400,9 +406,9 @@ def refine_market(pool: pd.DataFrame, result: dict, rounds: int = MARKET_ROUNDS)
         line = f["group"].map(GROUP_LINE).to_numpy()
         X = np.column_stack([(line == ln).astype(float) for ln in LINE_NAMES] + [X])
         step = np.linalg.lstsq(X, resid, rcond=None)[0][len(LINE_NAMES):]
-        # euros to raw units at the market's slope, and only half a step a round: the
-        # rank scale moves everyone when anyone moves
-        spec["coef"] = (np.asarray(spec["coef"]) + 0.5 * step / spec["b"]).tolist()
+        # euros to raw units at the market's slope, and not quite a full step a round:
+        # the rank scale moves everyone when anyone moves
+        spec["coef"] = (np.asarray(spec["coef"]) + MARKET_STEP * step / spec["b"]).tolist()
 
 
 def market_term(f: pd.DataFrame, spec: dict | None) -> np.ndarray:
@@ -418,7 +424,8 @@ def market_effects(spec: dict | None) -> dict:
     c, b = np.asarray(spec["coef"]), spec["b"]
     names = ([f"league {lg}" for lg in spec["leagues"][1:]] + ["club strength +1 sd", "UCL every game"]
              + [f"age {a}" for i, a in enumerate(MARKET_AGE_LABELS) if i != MARKET_AGE_REF]
-             + [f"elite extra at {MARKET_AGE_LABELS[b]}" for b in ELITE_AGE_BANDS])
+             + [f"elite extra at {MARKET_AGE_LABELS[b]}" for b in ELITE_AGE_BANDS]
+             + [f"position {g}" for g in MARKET_GROUPS])
     return {n: f"{np.exp(x * b) - 1:+.0%}" for n, x in zip(names, c)}
 
 
