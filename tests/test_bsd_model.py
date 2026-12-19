@@ -188,3 +188,19 @@ def test_busy_defenders_at_weak_sides_no_longer_win(worlds):
         v = v[(v["group"] == "CB") & (v["minutes_best"] >= 900)]
         return np.corrcoef(v["rating"], truth.loc[v["player_id"], "q"])[0, 1]
     assert corr(None) > corr(WEIGHTS_V30)
+
+
+def test_add_context_possession_xga_and_opponent_attack():
+    from mercato.model.bsd_features import add_context
+    rows = pd.DataFrame({
+        "player_id": [1, 2, 3], "bsd_event_id": [10, 10, 11], "bsd_team_id": [100, 200, 100],
+        "season": 2025, "home_bsd_id": [100, 100, 300], "away_bsd_id": [200, 200, 100],
+        "home_xg": [2.0, 2.0, 1.0], "away_xg": [0.5, 0.5, 3.0]})
+    touches = pd.DataFrame({"bsd_event_id": [10, 10, 11, 11], "bsd_team_id": [100, 200, 100, 300],
+                            "t": [600.0, 400.0, 500.0, 500.0]})
+    out = add_context(rows, touches)
+    assert out["team_poss"].tolist() == pytest.approx([0.6, 0.4, 0.5])
+    assert out["xga"].tolist() == [0.5, 2.0, 1.0]
+    # opponent of 1 is 200 (xG 0.5); of 2 is 100 (2.0 at home, 3.0 away: 2.5); of 3 is 300 (1.0)
+    assert out["opp_xgf"].tolist() == pytest.approx([0.5, 2.5, 1.0])
+    assert out["has_xg"].all()

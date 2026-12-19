@@ -53,39 +53,50 @@ NEW_COLS = ["duels_won", "duels_lost", "aerials_lost", "dribbled_past", "tackles
 def load_bsd(conn) -> pd.DataFrame:
     """One row per player per match, keyed by the Transfermarkt player id the model uses,
     with his team's share of the ball (from touches), the xG it conceded and what the
-    opponent usually makes."""
+    opponent usually makes. Two plain queries, put together here: the free database can't
+    do the window and joins over every player-match in reasonable time."""
     sql = f"""
-        with team as (
-            select bsd_event_id, bsd_team_id, sum(touches) as t from bsd_player_match
-            group by 1, 2),
-        poss as (
-            select bsd_event_id, bsd_team_id, t / nullif(sum(t) over (partition by bsd_event_id), 0)
-                   as share from team),
-        xgf as (
-            select season, home_bsd_id as team, home_xg as xg from bsd_events where home_xg is not null
-            union all
-            select season, away_bsd_id, away_xg from bsd_events where away_xg is not null),
-        attack as (select season, team, avg(xg) as xgf from xgf group by 1, 2)
-        select i.tm_player_id as player_id, e.kickoff as date, b.minutes, e.stats_v,
-               b.xg, b.xa, b.key_passes, b.big_chances, b.prog_carries, b.tackles_won,
-               b.interceptions, b.recoveries, b.aerials_won, b.clearances, b.goals_prevented,
-               {", ".join("b." + c for c in NEW_COLS)},
-               p.share as team_poss,
-               case when b.bsd_team_id = e.home_bsd_id then e.away_xg else e.home_xg end as xga,
-               a.xgf as opp_xgf,
-               (e.home_xg is not null or e.away_xg is not null) as has_xg
+        select i.tm_player_id as player_id, b.bsd_event_id, b.bsd_team_id, e.kickoff as date,
+               e.season, e.stats_v, e.home_bsd_id, e.away_bsd_id, e.home_xg, e.away_xg,
+               b.minutes, b.xg, b.xa, b.key_passes, b.big_chances, b.prog_carries,
+               b.tackles_won, b.interceptions, b.recoveries, b.aerials_won, b.clearances,
+               b.goals_prevented, {", ".join("b." + c for c in NEW_COLS)}
         from bsd_player_match b
         join bsd_events e using (bsd_event_id)
         join id_map i on i.mercato_id = b.mercato_id
-        left join poss p on p.bsd_event_id = b.bsd_event_id and p.bsd_team_id = b.bsd_team_id
-        left join attack a on a.season = e.season and a.team =
-            case when b.bsd_team_id = e.home_bsd_id then e.away_bsd_id else e.home_bsd_id end
         where i.tm_player_id is not null and b.minutes > 0"""
     with conn.cursor() as cur:
         cur.execute(sql)
         cols = [c.name for c in cur.description]
         df = pd.DataFrame(cur.fetchall(), columns=cols)
-    return prepare_bsd(df)
+        # every player's touches, linked or not, for each side's share of the ball
+        cur.execute("""select bsd_event_id, bsd_team_id, sum(touches)::float as t
+                       from bsd_player_match group by 1, 2""")
+        touches = pd.DataFrame(cur.fetchall(), columns=["bsd_event_id", "bsd_team_id", "t"])
+    return prepare_bsd(add_context(df, touches))
+
+
+def add_context(df: pd.DataFrame, touches: pd.DataFrame) -> pd.DataFrame:
+    """team_poss (his side's share of the match's touches), xga (the xG his side conceded)
+    and opp_xgf (the opponent's average xG for that season) on each player-match row."""
+    if not len(df):
+        return df
+    df = df.copy()
+    tot = touches.groupby("bsd_event_id")["t"].transform("sum")
+    touches = touches.assign(team_poss=touches["t"] / tot.where(tot > 0))
+    df = df.merge(touches[["bsd_event_id", "bsd_team_id", "team_poss"]],
+                  on=["bsd_event_id", "bsd_team_id"], how="left")
+    home = df["bsd_team_id"] == df["home_bsd_id"]
+    hx, ax = pd.to_numeric(df["home_xg"], errors="coerce"), pd.to_numeric(df["away_xg"], errors="coerce")
+    df["xga"] = np.where(home, ax, hx)
+    df["opp_id"] = np.where(home, df["away_bsd_id"], df["home_bsd_id"])
+    ev = df.drop_duplicates("bsd_event_id")
+    xgf = pd.concat([ev[["season", "home_bsd_id"]].set_axis(["season", "team"], axis=1).assign(xg=hx[ev.index]),
+                     ev[["season", "away_bsd_id"]].set_axis(["season", "team"], axis=1).assign(xg=ax[ev.index])])
+    attack = xgf.dropna().groupby(["season", "team"])["xg"].mean().rename("opp_xgf").reset_index()
+    df = df.merge(attack, left_on=["season", "opp_id"], right_on=["season", "team"], how="left")
+    df["has_xg"] = hx.notna().to_numpy() | ax.notna().to_numpy()
+    return df.drop(columns=["team", "opp_id"])
 
 
 def load_expert(conn) -> pd.DataFrame:
