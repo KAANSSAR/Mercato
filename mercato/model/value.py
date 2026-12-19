@@ -82,8 +82,9 @@ from mercato.model.train import (
 )
 from mercato.sources.tm_datasets import TOP5
 
-VERSION = "v3.1"
-VARIANTS = {"pure": None, "expert": "expert"}  # with expert ratings: model.rating.WEIGHTS_EXPERT
+VERSION = "v3.3"
+# saved each week, transfer last (the site's default): (weights, market terms)
+VARIANTS = {"expert": ("expert", True), "performance": (None, False), "transfer": (None, True)}
 CURVE_PARAMS = {"max_depth": 3, "learning_rate": 0.03, "min_child_weight": 20,
                 "subsample": 0.8, "colsample_bytree": 1.0, "reg_lambda": 5.0,
                 "tree_method": "hist"}
@@ -99,6 +100,13 @@ LINE_NAMES = ("ATT", "MID", "DEF", "GK")
 AGE_KNOTS = (23.0, 27.0, 30.0, 33.0)
 AGE_RANGE = (18.0, 36.0)
 AGE_CAP = 1.5  # at most a factor of e^1.5 (about 4.5x) either way
+# transfer value (v3.3): what the market adds on top of how he plays, fitted on today's
+# regulars as a handful of numbers for everyone: the league, the club's strength, Champions
+# League football and the age band. Performance value leaves them out.
+MARKET_AGE_EDGES = (0, 21, 24, 27, 29, 31, 33, 99)
+MARKET_AGE_LABELS = ("21 and under", "22-24", "25-27", "28-29", "30-31", "32-33", "34+")
+MARKET_AGE_REF = 2  # 25 to 27
+MARKET_CAP = 2.0
 
 
 # ---------- features ----------
@@ -205,7 +213,9 @@ def _ols_x(li: np.ndarray, line: np.ndarray) -> np.ndarray:
 
 def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         additive: bool = True, method: str = "projection", prefs: str = "market",
-        age_curve: bool = False, verbose: bool = True) -> dict:
+        age_curve: bool = False, market: bool = True, verbose: bool = True) -> dict:
+    """market: transfer value (the market's league, club, UCL and age terms on top);
+    False: performance value."""
     """method projection (v2.3): projected performance over six years, discounted.
     method curve (v2.2): rating and age through a curve learned from fees."""
     assert scale in SCALES, scale
@@ -247,11 +257,14 @@ def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         log_te = X[te] @ c_eval
         coef = np.linalg.lstsq(X, y, rcond=None)[0]
         result |= {"paths": paths, "beta": beta, "delta": delta, "repl": repl, "ols": coef}
+        regm = regulars(pool.assign(line=pool["group"].map(GROUP_LINE))).to_numpy()
+        pr = pool[regm]
+        lr = _ols_x(log_index(project(pr, paths), beta, delta, repl),
+                    pr["group"].map(GROUP_LINE).to_numpy()) @ coef
+        if market:
+            result["market"] = market_terms(lr, pr, np.log(pr["tm_value"].to_numpy(float)))
+            metrics["market"] = market_effects(result["market"])
         if age_curve:
-            regm = regulars(pool.assign(line=pool["group"].map(GROUP_LINE))).to_numpy()
-            pr = pool[regm]
-            lr = _ols_x(log_index(project(pr, paths), beta, delta, repl),
-                        pr["group"].map(GROUP_LINE).to_numpy()) @ coef
             result["age_curve"] = age_market(lr, pr["group"].map(GROUP_LINE).to_numpy(),
                                              pr["age"].to_numpy(float),
                                              np.log(pr["tm_value"].to_numpy(float)))
@@ -319,13 +332,71 @@ def age_term(age, curve: dict | None) -> np.ndarray:
     return np.clip(g, -AGE_CAP, AGE_CAP)
 
 
+def _market_basis(f: pd.DataFrame, spec: dict) -> np.ndarray:
+    n = len(f)
+    league = f["league"].to_numpy() if "league" in f else np.full(n, None)
+    cols = [(league == lg).astype(float) for lg in spec["leagues"][1:]]
+    elo = pd.to_numeric(f["club_elo"], errors="coerce").to_numpy(float) if "club_elo" in f \
+        else np.full(n, np.nan)
+    cols.append(np.nan_to_num(np.clip((elo - spec["elo_mu"]) / spec["elo_sd"], -3, 3)))
+    ucl = pd.to_numeric(f["ucl_share_2y"], errors="coerce").fillna(0).to_numpy(float) \
+        if "ucl_share_2y" in f else np.zeros(n)
+    cols.append(np.clip(ucl, 0, 1))
+    band = np.digitize(f["age"].to_numpy(float), MARKET_AGE_EDGES[1:-1], right=True)
+    cols += [(band == b).astype(float) for b in range(len(MARKET_AGE_EDGES) - 1)
+             if b != MARKET_AGE_REF]
+    return np.column_stack(cols)
+
+
+def market_terms(log_raw: np.ndarray, f: pd.DataFrame, log_tm: np.ndarray) -> dict | None:
+    """log TM ~ line + b * log raw + league + club strength + UCL + age band, on today's
+    regulars; the context terms divided by b, so they move a player within his line's
+    order the way the market would. v3.2's diagnostics: Mercato was 34% under the market
+    for Premier League players, 46% over for the weakest third of clubs, 27% under for
+    Champions League regulars, 39% under past 34, all with the others held fixed."""
+    ok = np.isfinite(log_raw) & np.isfinite(log_tm)
+    if ok.sum() < 200:
+        return None
+    g = f[ok]
+    elo = pd.to_numeric(g["club_elo"], errors="coerce")
+    spec = {"leagues": sorted(map(str, g["league"].dropna().unique())),
+            "elo_mu": float(elo.mean()), "elo_sd": float(elo.std() or 1.0)}
+    line = g["group"].map(GROUP_LINE).to_numpy()
+    X = np.column_stack([(line == ln).astype(float) for ln in LINE_NAMES]
+                        + [log_raw[ok], _market_basis(g, spec)])
+    c = np.linalg.lstsq(X, log_tm[ok], rcond=None)[0]
+    b = c[len(LINE_NAMES)]
+    if b <= 0.05:
+        return None
+    spec["coef"] = (c[len(LINE_NAMES) + 1:] / b).tolist()
+    spec["b"] = float(b)
+    return spec
+
+
+def market_term(f: pd.DataFrame, spec: dict | None) -> np.ndarray:
+    if not spec:
+        return np.zeros(len(f))
+    return np.clip(_market_basis(f, spec) @ np.asarray(spec["coef"]), -MARKET_CAP, MARKET_CAP)
+
+
+def market_effects(spec: dict | None) -> dict:
+    """The fitted terms in words, in euros-ish (the effect on value at a typical slope)."""
+    if not spec:
+        return {}
+    c, b = np.asarray(spec["coef"]), spec["b"]
+    names = ([f"league {lg}" for lg in spec["leagues"][1:]] + ["club strength +1 sd", "UCL every game"]
+             + [f"age {a}" for i, a in enumerate(MARKET_AGE_LABELS) if i != MARKET_AGE_REF])
+    return {n: f"{np.exp(x * b) - 1:+.0%}" for n, x in zip(names, c)}
+
+
 def raw_value(f: pd.DataFrame, result: dict) -> tuple[np.ndarray, np.ndarray | None]:
     """Log raw value before the euro scale, and the projected path (projection only)."""
     if result["method"] == "projection":
         P = project(f, result["paths"])
         li = log_index(P, result["beta"], result["delta"], result.get("repl"))
         raw = _ols_x(li, f["group"].map(GROUP_LINE).to_numpy()) @ result["ols"]
-        return raw + age_term(f["age"].to_numpy(float), result.get("age_curve")), P
+        raw = raw + age_term(f["age"].to_numpy(float), result.get("age_curve"))
+        return raw + market_term(f, result.get("market")), P
     support, slope = result["age_rule"]
     return (result["model"].predict(design(f))
             + slope * np.clip(f["age"].to_numpy(float) - support, 0, None)), None
@@ -365,9 +436,11 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
     v[["p10", "p50", "p90"]] = v[["p10", "p50", "p90"]].clip(upper=cap)
     v["low_confidence"] = v["capped"] | (v["minutes_best"] < LOW_MINUTES)
     v["gap"] = v["p50"] / v["tm_value"] - 1
-    # parts with no data for him are left out rather than shown as average
+    # parts with no data for him are left out rather than shown as average, and so are
+    # parts the rating doesn't use (BSD's expert rating outside the expert variant)
+    used = {c for w in result["weights"].values() for c, x in w.items() if x > 0}
     v["components"] = [{c: round(float(norm.cdf(r[f"z_{c}"]) * 100), 1) for c in COMPONENTS
-                        if not np.isnan(r[f"z_{c}"])} for _, r in v.iterrows()]
+                        if c in used and not np.isnan(r[f"z_{c}"])} for _, r in v.iterrows()]
     if P is None:
         v["drivers"] = drivers(result["model"], design(pool), v["p50"], slope)
     else:
@@ -493,14 +566,16 @@ def backtest_rows(d: Data, horizon_days: int = 365, t0=None):
 def backtest(d: Data, weights: dict | None = None, scale: str = "rank_line",
              additive: bool = True, method: str = "projection", prefs: str = "market",
              horizon_days: int = 365, min_test_moves: int = 200,
-             names: dict | None = None, prep: dict | None = None, age_curve: bool = False) -> dict:
+             names: dict | None = None, prep: dict | None = None, age_curve: bool = False,
+             market: bool = True) -> dict:
     """Value everyone as of a year ago with only what was known then (fees before then,
     stats before then, Transfermarkt's scale then), and see how Transfermarkt moved.
     Both the gap and the move are compared within the same line and age band, since young
     players rise anyway and that isn't skill."""
     rows, later, t0 = backtest_rows(d, horizon_days)
     prep = prep or prepare(d, rows, t0, min_test_moves)
-    v = fit(prep, weights, scale, additive, method, prefs, age_curve, verbose=False)["values"]
+    v = fit(prep, weights, scale, additive, method, prefs, age_curve, market,
+            verbose=False)["values"]
     v["tm_later"] = v["player_id"].map(later)
     v = v[regulars(v) & ~v["low_confidence"] & (v["tm_later"] > 0)].copy()
     v["gap0"] = np.log(v["p50"] / v["tm_value"])
@@ -549,7 +624,8 @@ def save(result: dict, values: pd.DataFrame, variant: str = "pure") -> dict:
                   "ols": list(map(float, result["ols"])),
                   "paths": {ln: {k: list(map(float, c)) for k, c in by.items()}
                             for ln, by in result["paths"]["coefs"].items()},
-                  "dropout": result["paths"]["dropout"], "age_curve": result.get("age_curve")}
+                  "dropout": result["paths"]["dropout"], "age_curve": result.get("age_curve"),
+                  "market": result.get("market")}
     (out / "meta.json").write_text(json.dumps({
         "method": result["method"], **method,
         "weights": ref["weights"], "band": result["band"],
@@ -588,25 +664,25 @@ def main():
     print(f"BSD match rows: {0 if d.bsd is None else len(d.bsd)}, "
           f"expert ratings: {0 if d.expert is None else len(d.expert)}")
     runs = {}
-    for variant in ("expert", "pure"):  # pure saved last: it's what the site shows by default
-        if variant == "expert" and (d.expert is None or not len(d.expert)):
+    for variant, (wname, market) in VARIANTS.items():
+        if wname == "expert" and (d.expert is None or not len(d.expert)):
             print("no expert ratings yet (bsd_player_profile): skipping that variant")
             continue
         print(f"\n=== {VERSION} {variant} ===")
-        weights = WEIGHTS_EXPERT if variant == "expert" else None
-        result = fit(prep, weights=weights)
+        weights = WEIGHTS_EXPERT if wname == "expert" else None
+        result = fit(prep, weights=weights, market=market)
         v = result["values"]
         print(json.dumps(check(v, names), indent=2, ensure_ascii=False))
         report(d, v)
-        if args.backtest and variant == "expert":
+        if args.backtest and wname == "expert":
             print("backtest: BSD's expert ratings are today's only, so a year-ago backtest "
                   "can't use them without looking ahead. Judge this variant on the checks above.")
         elif args.backtest:
             if d.valuations is None:
                 print("backtest needs data/tm/player_valuations.csv")
             else:
-                print(json.dumps(backtest(d, weights=weights, names=names), indent=2,
-                                 ensure_ascii=False))
+                print(json.dumps(backtest(d, weights=weights, names=names, market=market),
+                                 indent=2, ensure_ascii=False))
         runs[variant] = (result, v)
     if not args.dry:
         for variant, (result, v) in runs.items():

@@ -2,7 +2,8 @@
 
     uv run python -m mercato.model.outliers
 
-Fits the live model (as the weekly run does) and, for today's regulars, prints:
+Fits the live model (transfer value, as the site shows by default; --performance for
+performance value) and, for today's regulars, prints:
 
 1. the biggest gaps each way, with what drives each player's rating
 2. the typical gap by age, position, league, team strength, Champions League football,
@@ -86,9 +87,19 @@ def regression(v: pd.DataFrame) -> None:
 
 
 def main():
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--performance", action="store_true",
+                    help="performance value (no league, club, UCL or age terms)")
+    args = ap.parse_args()
     d = load()
     prep = prepare(d, current_rows(d))
-    result = fit(prep, verbose=False)
+    result = fit(prep, market=not args.performance, verbose=False)
+    if result.get("market"):
+        from mercato.model.value import market_effects
+        print("Market terms (effect on value with how he plays held fixed):",
+              market_effects(result["market"]))
     v = frame(d, result, prep)
     pd.set_option("display.width", 220)
     cols = ["name", "club", "age", "group", "rating", "p50", "tm_value", "gap", "why"]

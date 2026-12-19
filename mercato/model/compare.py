@@ -13,7 +13,7 @@ import json
 import pandas as pd
 
 from mercato.model import value as v2
-from mercato.model.rating import WEIGHTS, WEIGHTS_EXPERT, WEIGHTS_V28, WEIGHTS_V30
+from mercato.model.rating import WEIGHTS, WEIGHTS_EXPERT, WEIGHTS_V28, WEIGHTS_V30, WEIGHTS_V31
 from mercato.model.train import current_features, current_rows, fit, load, value_current
 from mercato.model.train import prepare as prepare_v1
 
@@ -34,7 +34,8 @@ def without(component: str) -> dict:
     return out
 
 
-NAMED_WEIGHTS = {"expert": WEIGHTS_EXPERT, "v2.8": WEIGHTS_V28, "v3.0": WEIGHTS_V30}
+NAMED_WEIGHTS = {"expert": WEIGHTS_EXPERT, "v2.8": WEIGHTS_V28, "v3.0": WEIGHTS_V30,
+                 "v3.1": WEIGHTS_V31}
 
 
 def named(kw: dict) -> dict:
@@ -42,11 +43,11 @@ def named(kw: dict) -> dict:
 
 
 V2_VARIANTS = {
-    "v3.1": {},
-    "v3.1 expert": {"weights": "expert"},
-    "v3.1 + age curve": {"age_curve": True},
-    "v3.0 weights": {"weights": "v3.0"},
-    "v2.8 weights": {"weights": "v2.8"},
+    "v3.3 transfer": {},
+    "v3.3 performance": {"market": False},
+    "v3.3 expert": {"weights": "expert"},
+    "v3.1 performance": {"weights": "v3.1", "market": False},
+    "v2.8 performance": {"weights": "v2.8", "market": False},
 }
 
 
@@ -79,7 +80,7 @@ def main():
         values[name] = r["values"]
         if kw.get("method", "projection") == "projection":
             print("  ", {k: r["metrics"].get(k) for k in ("beta", "delta", "repl", "prefs_rank_corr",
-                                                          "fee_rank_corr_test", "age_curve")})
+                                                          "market")})
 
     for name, v in values.items():
         v = v.assign(name=v["player_id"].map(names))
@@ -90,7 +91,7 @@ def main():
                             for ln, x in c["by_line"].items()}}
         by_name = unique_names(v).reindex(REFERENCE)
         refs[name] = by_name["p50"].map(eur)
-        if name == "v3.1":
+        if name == "v3.3 transfer":
             ratings = by_name[["rating", "age"]].round(1)
     refs["TM value"] = by_name["tm_value"].map(eur)
     refs["rating"], refs["age"] = ratings["rating"], ratings["age"]

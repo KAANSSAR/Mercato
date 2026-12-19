@@ -69,9 +69,9 @@ def test_scale_never_changes_the_order(world):
     c = check(r["values"])
     assert abs(float(c["median_gap"].rstrip("%")) / 100) < 0.12
     # line price lists: the order within each line is untouched
-    v = r["values"]
+    v = fit(prep, market=False, verbose=False)["values"]  # the scale alone, nothing on top
     for mode in ("rank", "linear", "level"):
-        other = fit(prep, scale=mode, verbose=False)["values"]
+        other = fit(prep, scale=mode, market=False, verbose=False)["values"]
         for ln in ("ATT", "MID", "DEF", "GK"):
             m = v["line"] == ln
             assert np.corrcoef(v.loc[m, "p50"].rank(), other.loc[m, "p50"].rank())[0, 1] \
@@ -252,3 +252,31 @@ def test_age_curve_is_kept_with_the_result_and_can_be_switched_off():
     off = fit(prep, verbose=False)
     assert "age_curve" in on and "age_curve" not in off
     assert np.isfinite(on["values"]["p50"]).all()
+
+
+def test_market_terms_recover_league_club_and_age_effects():
+    from mercato.model.value import market_term, market_terms
+    rng = np.random.default_rng(4)
+    n = 4000
+    f = pd.DataFrame({"group": rng.choice(["ST", "CM", "CB", "GK"], n),
+                      "league": rng.choice(["ES1", "GB1", "IT1"], n),
+                      "club_elo": rng.normal(1700, 100, n), "ucl_share_2y": rng.uniform(0, 1, n),
+                      "age": rng.uniform(18, 36, n)})
+    raw = rng.normal(0, 1, n)
+    # the market: Premier League +40%, +0.2 a club-strength sd, -30% at 34+
+    ctx = (0.336 * (f["league"] == "GB1") + 0.2 * (f["club_elo"] - 1700) / 100
+           - 0.357 * (f["age"] > 33)).to_numpy()
+    log_tm = 15 + 1.0 * raw + ctx + rng.normal(0, 0.2, n)
+    spec = market_terms(raw, f, log_tm)
+    t = market_term(f, spec)
+    assert np.corrcoef(t, ctx)[0, 1] > 0.97
+    assert spec["b"] == pytest.approx(1.0, abs=0.05)
+
+
+def test_performance_value_has_no_market_terms():
+    from mercato.model.train import current_rows
+    from mercato.model.value import fit, prepare
+    d, _ = synthetic_world()
+    prep = prepare(d, current_rows(d), min_test_moves=30)
+    assert "market" not in fit(prep, market=False, verbose=False)
+    assert fit(prep, verbose=False).get("market") is not None

@@ -92,12 +92,19 @@ WEIGHTS = {
     "MID": {"output": 0.20, "creation": 0.15, "impact": 0.10, "defence": 0.05,
             "defending": 0.05, "duels": 0.05, "on_ball": 0.05, "minutes": 0.15,
             "opposition": 0.10, "team_level": 0.10},
-    "DEF": {"output": 0.05, "impact": 0.10, "defence": 0.10, "duels": 0.15, "defending": 0.05,
-            "prevention": 0.10, "errors": 0.05, "on_ball": 0.10, "minutes": 0.15,
+    # v3.3: team-shared parts (impact, defence, prevention) 30% to 15%: at 30% every
+    # defender at a side that concedes little was elite (Smolcic €60m against €4m)
+    "DEF": {"output": 0.05, "impact": 0.05, "defence": 0.05, "duels": 0.20, "defending": 0.10,
+            "prevention": 0.05, "errors": 0.05, "on_ball": 0.15, "minutes": 0.15,
             "opposition": 0.05, "team_level": 0.10},
     "GK": {"impact": 0.05, "defence": 0.20, "goalkeeping": 0.25, "minutes": 0.20,
            "opposition": 0.10, "team_level": 0.20},
 }
+# v3.1, kept for comparison: defenders 30% on team-shared parts
+WEIGHTS_V31 = {**WEIGHTS, "DEF": {"output": 0.05, "impact": 0.10, "defence": 0.10, "duels": 0.15,
+                                  "defending": 0.05, "prevention": 0.10, "errors": 0.05,
+                                  "on_ball": 0.10, "minutes": 0.15, "opposition": 0.05,
+                                  "team_level": 0.10}}
 EXPERT_SHARE = 0.20  # with expert ratings: BSD's rating takes this share, the rest scale down
 WEIGHTS_EXPERT = {ln: {**{c: x * (1 - EXPERT_SHARE) for c, x in w.items()}, "expert": EXPERT_SHARE}
                   for ln, w in WEIGHTS.items()}
@@ -109,6 +116,10 @@ OUTPUT_MIX = {"ATT": (1.0, 0.75), "MID": (1.0, 1.0), "DEF": (1.0, 1.0), "GK": (0
 # season on Juan Iglesias, and one Hoffenheim season on Wouter Burger)
 K_GAMES = 30.0  # shrinkage for impact and defence, in full games
 TEAM_Z_CAP = 2.5
+# rare events: one or two errors put a player at the floor of any spread (Alexander-Arnold
+# €8m against €60m), so they can only move him two spreads either way
+RARE_Z_CAP = 2.0
+RARE = ("errors",)
 TEAM_SHARED = ("impact", "defence", "prevention")
 # typical spreads of the stats blended inside a component, so a pass share (spread ~0.05)
 # and carries per 90 (~1) count alike; the component itself is then scored by position
@@ -270,7 +281,7 @@ def _scores(f: pd.DataFrame, comp_ref: dict, weights: dict) -> pd.DataFrame:
             m = (f["group"] == grp).to_numpy()
             if m.any() and grp in comp_ref.get(c, {}) and c in f:
                 med, mad = comp_ref[c][grp]
-                cap = TEAM_Z_CAP if c in TEAM_SHARED else Z_CAP
+                cap = TEAM_Z_CAP if c in TEAM_SHARED else RARE_Z_CAP if c in RARE else Z_CAP
                 vals[m] = np.clip((f.loc[m, c].to_numpy(float) - med) / mad, -cap, cap)
         z[f"z_{c}"] = vals
     line = f["group"].map(GROUP_LINE)
