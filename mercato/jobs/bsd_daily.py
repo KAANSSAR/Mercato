@@ -23,10 +23,16 @@ from mercato.sources.bsd import Bsd, BudgetExceeded
 
 FIRST_SEASON = 2014
 REPULL_SEASONS = 5  # the rating's three-year window, plus two for the backtest
+# GitHub stops the job at the workflow's timeout without letting it print what it did: stop
+# the slow parts a little before (workflow: 300 minutes)
+TIME_LIMIT_MIN = 280
 PROFILES_PER_DAY = 600  # all ~2,400 in four days, then each refreshed weekly
 
 
 def run(conn, api: Bsd, first: int = FIRST_SEASON) -> dict:
+    import time
+
+    deadline = time.monotonic() + TIME_LIMIT_MIN * 60
     out: dict = {}
     try:
         sq = bsd_squads.run(conn, api)
@@ -46,7 +52,8 @@ def run(conn, api: Bsd, first: int = FIRST_SEASON) -> dict:
             if m["stopped"] or link["stopped"]:
                 out["stopped_in"] = season
                 return out
-        out["repull"] = bsd_matches.repull_stats(conn, api, CURRENT_SEASON - REPULL_SEASONS)
+        out["repull"] = bsd_matches.repull_stats(conn, api, CURRENT_SEASON - REPULL_SEASONS,
+                                                 deadline=deadline)
         if out["repull"]["stopped"]:
             return out
         out["past_shots"] = bsd_matches.backfill_shots(conn, api)
@@ -66,4 +73,4 @@ if __name__ == "__main__":
         result = run(conn, api)
         stats["requests"] = api.requests_made
     result["requests"] = api.requests_made
-    print(result)
+    print(result, flush=True)

@@ -187,10 +187,15 @@ def run(conn, api: Bsd, seasons: list[int], leagues_wanted: list[str] | None = N
             "stopped": stopped}
 
 
-def repull_stats(conn, api: Bsd, first_season: int) -> dict:
+def repull_stats(conn, api: Bsd, first_season: int, deadline: float | None = None,
+                 batch: int = 25) -> dict:
     """Player stats again for matches pulled before EXTRA existed, newest first, back to
-    first_season (one request a match). Reports how often each new stat turned up, and the
-    names BSD sent in the first row, so a wrong name is caught on the first day."""
+    first_season (one request a match), saved batch matches at a time. Stops at the request
+    budget or at deadline (time.monotonic()), whichever comes first, so the run ends cleanly
+    and prints what it did. Reports how often each new stat turned up, and the names BSD sent
+    in the first row, so a wrong name is caught on the first day."""
+    import time
+
     from mercato.db import upsert
 
     with conn.cursor() as cur:
@@ -202,22 +207,41 @@ def repull_stats(conn, api: Bsd, first_season: int) -> dict:
                        order by season desc, kickoff desc""", (STATS_V, first_season))
         todo = [r[0] for r in cur.fetchall()]
     pulled, seen, sample, stopped = 0, [], None, None
+    rows: list[dict] = []
+    done: list[int] = []
+
+    def flush():
+        nonlocal pulled
+        if not done:
+            return
+        if rows:
+            upsert(conn, "bsd_player_match", rows, ["bsd_event_id", "bsd_player_id"],
+                   update=[c for c in rows[0] if c not in ("bsd_event_id", "bsd_player_id")])
+        with conn.cursor() as cur:
+            cur.execute("update bsd_events set stats_v = %s where bsd_event_id = any(%s)",
+                        (STATS_V, done))
+        conn.commit()
+        pulled += len(done)
+        rows.clear()
+        done.clear()
+
     try:
         for eid in todo:
+            if deadline is not None and time.monotonic() > deadline:
+                stopped = "time"
+                break
             raw = api.get(f"events/{eid}/player-stats/").get("player_stats") or []
             if raw and sample is None:
                 sample = sorted(raw[0])
             if len(seen) < 2000:
                 seen += [r for r in raw if r.get("minutes_played")]
-            pr = player_rows(eid, raw, players, clubs)
-            upsert(conn, "bsd_player_match", pr, ["bsd_event_id", "bsd_player_id"],
-                   update=[c for c in (pr[0] if pr else {}) if c not in ("bsd_event_id", "bsd_player_id")])
-            with conn.cursor() as cur:
-                cur.execute("update bsd_events set stats_v = %s where bsd_event_id = %s", (STATS_V, eid))
-            conn.commit()
-            pulled += 1
+            rows.extend(player_rows(eid, raw, players, clubs))
+            done.append(eid)
+            if len(done) >= batch:
+                flush()
     except BudgetExceeded as e:
         stopped = str(e)
+    flush()
     return {"matches": pulled, "left": len(todo) - pulled, "coverage": coverage(seen),
             "bsd_names": sample, "requests": api.requests_made, "stopped": stopped}
 
