@@ -42,9 +42,9 @@ def named(kw: dict) -> dict:
 
 
 V2_VARIANTS = {
-    "v3.2": {},
-    "v3.2 expert": {"weights": "expert"},
-    "v3.1 (no age curve)": {"age_curve": False},
+    "v3.1": {},
+    "v3.1 expert": {"weights": "expert"},
+    "v3.1 + age curve": {"age_curve": True},
     "v3.0 weights": {"weights": "v3.0"},
     "v2.8 weights": {"weights": "v2.8"},
 }
@@ -90,7 +90,7 @@ def main():
                             for ln, x in c["by_line"].items()}}
         by_name = unique_names(v).reindex(REFERENCE)
         refs[name] = by_name["p50"].map(eur)
-        if name == "v3.2":
+        if name == "v3.1":
             ratings = by_name[["rating", "age"]].round(1)
     refs["TM value"] = by_name["tm_value"].map(eur)
     refs["rating"], refs["age"] = ratings["rating"], ratings["age"]

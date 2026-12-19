@@ -248,7 +248,7 @@ def test_age_curve_is_kept_with_the_result_and_can_be_switched_off():
     from mercato.model.value import fit, prepare
     d, _ = synthetic_world()
     prep = prepare(d, current_rows(d), min_test_moves=30)
-    on = fit(prep, verbose=False)
-    off = fit(prep, age_curve=False, verbose=False)
+    on = fit(prep, age_curve=True, verbose=False)
+    off = fit(prep, verbose=False)
     assert "age_curve" in on and "age_curve" not in off
     assert np.isfinite(on["values"]["p50"]).all()

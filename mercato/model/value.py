@@ -17,9 +17,12 @@ Three steps:
    whole market) are read from the market's prices for today's regulars: v2.6 showed this
    beats reading them from fees on every check (rank agreement 0.81 vs 0.77, backtest
    spread +24.7% vs +21.7%). prefs="fees" keeps the old way.
-   v3.2 adds the market's own age discount on top (age_market): one curve, fitted on
-   today's regulars, for what buyers pay less for in a 31-year-old and still pay for in
-   an elite 35-year-old, which counting seasons left gets wrong both ways.
+   age_curve=True adds the market's own age discount on top (age_market), one curve
+   fitted on today's regulars. Off: tried as v3.2, it bent upwards past 33 (only the
+   exceptional are still regulars at 34, so it learned old = valuable: Van Dijk €34m
+   against €15m), barely moved elite 30 to 33-year-olds (Kane €107m to €97m against
+   €60m) and lowered rank agreement 0.811 to 0.805. The market discounts elite older
+   players more than average ones; one curve for all can't say that.
 3. Euro scale: Transfermarkt's price list for each line (attack, midfield, defence,
    keepers), measured on regulars. Mercato ranks every player in his line; the defender
    Mercato ranks 20th gets what the 20th most valuable regular defender on Transfermarkt
@@ -79,7 +82,7 @@ from mercato.model.train import (
 )
 from mercato.sources.tm_datasets import TOP5
 
-VERSION = "v3.2"
+VERSION = "v3.1"
 VARIANTS = {"pure": None, "expert": "expert"}  # with expert ratings: model.rating.WEIGHTS_EXPERT
 CURVE_PARAMS = {"max_depth": 3, "learning_rate": 0.03, "min_child_weight": 20,
                 "subsample": 0.8, "colsample_bytree": 1.0, "reg_lambda": 5.0,
@@ -202,7 +205,7 @@ def _ols_x(li: np.ndarray, line: np.ndarray) -> np.ndarray:
 
 def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         additive: bool = True, method: str = "projection", prefs: str = "market",
-        age_curve: bool = True, verbose: bool = True) -> dict:
+        age_curve: bool = False, verbose: bool = True) -> dict:
     """method projection (v2.3): projected performance over six years, discounted.
     method curve (v2.2): rating and age through a curve learned from fees."""
     assert scale in SCALES, scale
@@ -490,7 +493,7 @@ def backtest_rows(d: Data, horizon_days: int = 365, t0=None):
 def backtest(d: Data, weights: dict | None = None, scale: str = "rank_line",
              additive: bool = True, method: str = "projection", prefs: str = "market",
              horizon_days: int = 365, min_test_moves: int = 200,
-             names: dict | None = None, prep: dict | None = None, age_curve: bool = True) -> dict:
+             names: dict | None = None, prep: dict | None = None, age_curve: bool = False) -> dict:
     """Value everyone as of a year ago with only what was known then (fees before then,
     stats before then, Transfermarkt's scale then), and see how Transfermarkt moved.
     Both the gap and the move are compared within the same line and age band, since young
