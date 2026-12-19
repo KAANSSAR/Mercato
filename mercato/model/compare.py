@@ -42,8 +42,9 @@ def named(kw: dict) -> dict:
 
 
 V2_VARIANTS = {
-    "v3.1": {},
-    "v3.1 expert": {"weights": "expert"},
+    "v3.2": {},
+    "v3.2 expert": {"weights": "expert"},
+    "v3.1 (no age curve)": {"age_curve": False},
     "v3.0 weights": {"weights": "v3.0"},
     "v2.8 weights": {"weights": "v2.8"},
 }
@@ -77,8 +78,8 @@ def main():
         r = v2.fit(prep, verbose=False, **named(kw))
         values[name] = r["values"]
         if kw.get("method", "projection") == "projection":
-            print("  ", {k: r["metrics"][k] for k in ("beta", "delta", "repl", "prefs_rank_corr",
-                                                      "fee_rank_corr_test", "fee_mdape_test")})
+            print("  ", {k: r["metrics"].get(k) for k in ("beta", "delta", "repl", "prefs_rank_corr",
+                                                          "fee_rank_corr_test", "age_curve")})
 
     for name, v in values.items():
         v = v.assign(name=v["player_id"].map(names))
@@ -89,7 +90,7 @@ def main():
                             for ln, x in c["by_line"].items()}}
         by_name = unique_names(v).reindex(REFERENCE)
         refs[name] = by_name["p50"].map(eur)
-        if name == "v3.1":
+        if name == "v3.2":
             ratings = by_name[["rating", "age"]].round(1)
     refs["TM value"] = by_name["tm_value"].map(eur)
     refs["rating"], refs["age"] = ratings["rating"], ratings["age"]
@@ -104,6 +105,8 @@ def main():
         print("\npreparing backtest ...", flush=True)
         bprep = v2.prepare(d, rows, t0)
         for name, kw in V2_VARIANTS.items():
+            if kw.get("weights") == "expert":  # expert ratings are today's only: same as pure
+                continue
             print(f"\nbacktest {name}:")
             print(json.dumps(v2.backtest(d, names=names, prep=bprep, **named(kw)), indent=2,
                              ensure_ascii=False))

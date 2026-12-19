@@ -224,3 +224,31 @@ def test_replacement_level_lets_a_few_elite_seasons_beat_many_average_ones():
     yes = log_index(np.vstack([vvd, young]), 0.5, 0.8, repl=0.0)
     assert no[0] < no[1]   # without: the average career wins
     assert yes[0] > yes[1]  # with: the elite seasons do
+
+
+def test_age_market_recovers_the_markets_discount():
+    from mercato.model.value import LINE_NAMES, age_market, age_term
+    rng = np.random.default_rng(2)
+    n = 3000
+    age = rng.uniform(18, 36, n)
+    line = rng.choice(LINE_NAMES, n)
+    raw = rng.normal(0, 1, n)
+    # the market: raw value, minus 0.25 a year past 29, but no further drop past 33
+    disc = -0.25 * np.clip(age - 29, 0, 4)
+    log_tm = 15 + 1.2 * raw + 1.2 * disc + rng.normal(0, 0.3, n)
+    curve = age_market(raw, line, age, log_tm)
+    g = age_term(np.array([27.0, 31.0, 33.0, 35.0]), curve)
+    assert g[0] == pytest.approx(0, abs=1e-9)
+    assert g[1] == pytest.approx(-0.5, abs=0.1) and g[2] == pytest.approx(-1.0, abs=0.1)
+    assert g[3] == pytest.approx(-1.0, abs=0.15)  # flat after 33, not still falling
+
+
+def test_age_curve_is_kept_with_the_result_and_can_be_switched_off():
+    from mercato.model.train import current_rows
+    from mercato.model.value import fit, prepare
+    d, _ = synthetic_world()
+    prep = prepare(d, current_rows(d), min_test_moves=30)
+    on = fit(prep, verbose=False)
+    off = fit(prep, age_curve=False, verbose=False)
+    assert "age_curve" in on and "age_curve" not in off
+    assert np.isfinite(on["values"]["p50"]).all()

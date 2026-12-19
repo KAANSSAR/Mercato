@@ -1,4 +1,4 @@
-"""Model v2: Mercato value from on-pitch performance.
+"""Model v3: Mercato value from on-pitch performance.
 
     uv run python -m mercato.model.value --dry          # fit, check, print, write nothing
     uv run python -m mercato.model.value --dry --backtest
@@ -17,6 +17,9 @@ Three steps:
    whole market) are read from the market's prices for today's regulars: v2.6 showed this
    beats reading them from fees on every check (rank agreement 0.81 vs 0.77, backtest
    spread +24.7% vs +21.7%). prefs="fees" keeps the old way.
+   v3.2 adds the market's own age discount on top (age_market): one curve, fitted on
+   today's regulars, for what buyers pay less for in a 31-year-old and still pay for in
+   an elite 35-year-old, which counting seasons left gets wrong both ways.
 3. Euro scale: Transfermarkt's price list for each line (attack, midfield, defence,
    keepers), measured on regulars. Mercato ranks every player in his line; the defender
    Mercato ranks 20th gets what the 20th most valuable regular defender on Transfermarkt
@@ -76,7 +79,7 @@ from mercato.model.train import (
 )
 from mercato.sources.tm_datasets import TOP5
 
-VERSION = "v3.1"
+VERSION = "v3.2"
 VARIANTS = {"pure": None, "expert": "expert"}  # with expert ratings: model.rating.WEIGHTS_EXPERT
 CURVE_PARAMS = {"max_depth": 3, "learning_rate": 0.03, "min_child_weight": 20,
                 "subsample": 0.8, "colsample_bytree": 1.0, "reg_lambda": 5.0,
@@ -88,6 +91,11 @@ LOW_MINUTES = 900       # fewer than this in his best season: rating too thin to
 SCALE_Q = (0.10, 0.90)  # linear scale: spread measured between these quantiles
 SCALES = ("rank_line", "rank", "linear", "level")
 LINE_NAMES = ("ATT", "MID", "DEF", "GK")
+# the market's own age discount (v3.2): knots of a piecewise-linear curve in age, fitted on
+# today's regulars as one curve for everyone (never per player), on top of projected play
+AGE_KNOTS = (23.0, 27.0, 30.0, 33.0)
+AGE_RANGE = (18.0, 36.0)
+AGE_CAP = 1.5  # at most a factor of e^1.5 (about 4.5x) either way
 
 
 # ---------- features ----------
@@ -194,7 +202,7 @@ def _ols_x(li: np.ndarray, line: np.ndarray) -> np.ndarray:
 
 def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         additive: bool = True, method: str = "projection", prefs: str = "market",
-        verbose: bool = True) -> dict:
+        age_curve: bool = True, verbose: bool = True) -> dict:
     """method projection (v2.3): projected performance over six years, discounted.
     method curve (v2.2): rating and age through a curve learned from fees."""
     assert scale in SCALES, scale
@@ -236,6 +244,16 @@ def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         log_te = X[te] @ c_eval
         coef = np.linalg.lstsq(X, y, rcond=None)[0]
         result |= {"paths": paths, "beta": beta, "delta": delta, "repl": repl, "ols": coef}
+        if age_curve:
+            regm = regulars(pool.assign(line=pool["group"].map(GROUP_LINE))).to_numpy()
+            pr = pool[regm]
+            lr = _ols_x(log_index(project(pr, paths), beta, delta, repl),
+                        pr["group"].map(GROUP_LINE).to_numpy()) @ coef
+            result["age_curve"] = age_market(lr, pr["group"].map(GROUP_LINE).to_numpy(),
+                                             pr["age"].to_numpy(float),
+                                             np.log(pr["tm_value"].to_numpy(float)))
+            metrics["age_curve"] = {int(a): round(float(age_term([a], result["age_curve"])[0]), 2)
+                                    for a in (20, 24, 27, 30, 32, 34, 36)}
         metrics |= {"snapshots": len(snaps), "beta": beta, "delta": delta, "repl": repl,
                     "prefs": prefs,
                     "prefs_rank_corr": round(rho, 3),
@@ -264,12 +282,47 @@ def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
     return result
 
 
+def _age_basis(age) -> np.ndarray:
+    a = np.clip(np.asarray(age, dtype=float), *AGE_RANGE)
+    return np.column_stack([a - 27.0] + [np.maximum(a - k, 0.0) for k in AGE_KNOTS])
+
+
+def age_market(log_raw: np.ndarray, line: np.ndarray, age: np.ndarray,
+               log_tm: np.ndarray) -> dict | None:
+    """How the market prices age beyond what the projection already sees, read from
+    today's regulars: log TM ~ line + b * log raw + curve(age). The projection counts only
+    the seasons a player has left, so it over-prices 30 to 33-year-olds who are still
+    elite (buyers pay less for little resale and short contracts: Kane, Bruno Fernandes)
+    and under-prices the rare elite 34 to 35-year-old, whose last seasons the market still
+    pays for (Van Dijk, Courtois). Returned in log-raw units, so it shifts his place in
+    his line's order. One curve for the whole market, five numbers."""
+    ok = np.isfinite(log_raw) & np.isfinite(log_tm) & np.isfinite(age)
+    if ok.sum() < 100:
+        return None
+    X = np.column_stack([(line[ok] == ln).astype(float) for ln in LINE_NAMES]
+                        + [log_raw[ok], _age_basis(age[ok])])
+    c = np.linalg.lstsq(X, log_tm[ok], rcond=None)[0]
+    b = c[len(LINE_NAMES)]
+    if b <= 0.05:  # the raw value barely orders the market: don't divide by it
+        return None
+    return {"coef": (c[len(LINE_NAMES) + 1:] / b).tolist()}
+
+
+def age_term(age, curve: dict | None) -> np.ndarray:
+    if not curve:
+        return np.zeros(len(np.atleast_1d(age)))
+    g = _age_basis(age) @ np.asarray(curve["coef"])
+    g -= _age_basis([27.0]) @ np.asarray(curve["coef"])  # 27 is the reference: no shift
+    return np.clip(g, -AGE_CAP, AGE_CAP)
+
+
 def raw_value(f: pd.DataFrame, result: dict) -> tuple[np.ndarray, np.ndarray | None]:
     """Log raw value before the euro scale, and the projected path (projection only)."""
     if result["method"] == "projection":
         P = project(f, result["paths"])
         li = log_index(P, result["beta"], result["delta"], result.get("repl"))
-        return _ols_x(li, f["group"].map(GROUP_LINE).to_numpy()) @ result["ols"], P
+        raw = _ols_x(li, f["group"].map(GROUP_LINE).to_numpy()) @ result["ols"]
+        return raw + age_term(f["age"].to_numpy(float), result.get("age_curve")), P
     support, slope = result["age_rule"]
     return (result["model"].predict(design(f))
             + slope * np.clip(f["age"].to_numpy(float) - support, 0, None)), None
@@ -437,14 +490,14 @@ def backtest_rows(d: Data, horizon_days: int = 365, t0=None):
 def backtest(d: Data, weights: dict | None = None, scale: str = "rank_line",
              additive: bool = True, method: str = "projection", prefs: str = "market",
              horizon_days: int = 365, min_test_moves: int = 200,
-             names: dict | None = None, prep: dict | None = None) -> dict:
+             names: dict | None = None, prep: dict | None = None, age_curve: bool = True) -> dict:
     """Value everyone as of a year ago with only what was known then (fees before then,
     stats before then, Transfermarkt's scale then), and see how Transfermarkt moved.
     Both the gap and the move are compared within the same line and age band, since young
     players rise anyway and that isn't skill."""
     rows, later, t0 = backtest_rows(d, horizon_days)
     prep = prep or prepare(d, rows, t0, min_test_moves)
-    v = fit(prep, weights, scale, additive, method, prefs, verbose=False)["values"]
+    v = fit(prep, weights, scale, additive, method, prefs, age_curve, verbose=False)["values"]
     v["tm_later"] = v["player_id"].map(later)
     v = v[regulars(v) & ~v["low_confidence"] & (v["tm_later"] > 0)].copy()
     v["gap0"] = np.log(v["p50"] / v["tm_value"])
@@ -460,6 +513,12 @@ def backtest(d: Data, weights: dict | None = None, scale: str = "rank_line",
            "move_by_gap_quintile": [f"{np.exp(x) - 1:+.1%}" for x in by_q],
            "top_quintile_beat_peers": f"{(top['move_r'] > 0).mean():.0%}",
            "top_minus_bottom": f"{np.exp(by_q.iloc[-1] - by_q.iloc[0]) - 1:+.1%}"}
+    # each line on its own: a change for defenders shows up here, not in the total, which
+    # attackers and midfielders dominate. ± is one standard error (about 1/sqrt(n)): two
+    # versions closer than that are a tie
+    out["by_line"] = {
+        ln: f"{spearmanr(p['gap0_r'], p['move_r'])[0]:.3f} ±{1 / np.sqrt(len(p)):.3f} (n={len(p)})"
+        for ln in LINE_NAMES if len(p := v[v["line"] == ln]) >= 30}
     if names is not None:
         pick = top[top["tm_value"] >= 5e6].sort_values("gap0_r", ascending=False).head(10)
         out["most_undervalued_then"] = [
@@ -487,7 +546,7 @@ def save(result: dict, values: pd.DataFrame, variant: str = "pure") -> dict:
                   "ols": list(map(float, result["ols"])),
                   "paths": {ln: {k: list(map(float, c)) for k, c in by.items()}
                             for ln, by in result["paths"]["coefs"].items()},
-                  "dropout": result["paths"]["dropout"]}
+                  "dropout": result["paths"]["dropout"], "age_curve": result.get("age_curve")}
     (out / "meta.json").write_text(json.dumps({
         "method": result["method"], **method,
         "weights": ref["weights"], "band": result["band"],
