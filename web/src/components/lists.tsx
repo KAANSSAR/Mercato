@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Count } from "./count";
 import { useMemo, useState } from "react";
 import type { PlayerCard } from "@/lib/data";
-import { eur, gap, POSITION } from "@/lib/format";
+import { eur, gap, POSITION, withView } from "@/lib/format";
 import { Crest, Flag, PlayerPhoto } from "./media";
 
 export function Gap({ mercato, tm }: { mercato: number | null; tm: number | null }) {
@@ -23,8 +23,8 @@ const SORT_VALUE: Record<SortKey, (p: PlayerCard) => number | null> = {
 
 /** One player per row: who, where, rating, Mercato value, Transfermarkt, gap. Click a
  * column heading to sort by it (again to flip); the # column keeps the original rank. */
-export function PlayerTable({ players, showClub = true, rank = false }:
-    { players: PlayerCard[]; showClub?: boolean; rank?: boolean }) {
+export function PlayerTable({ players, showClub = true, rank = false, view }:
+    { players: PlayerCard[]; showClub?: boolean; rank?: boolean; view?: string }) {
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
   const rows = useMemo(() => {
     const withRank = players.map((p, i) => ({ p, i }));
@@ -74,7 +74,7 @@ export function PlayerTable({ players, showClub = true, rank = false }:
             <tr key={p.id} className="border-t border-line transition-colors hover:bg-panel-2/60">
               {rank && <td className="num py-2.5 pr-2 text-dim">{i + 1}</td>}
               <td className="py-2.5 pr-2">
-                <Link prefetch={false} href={`/players/${p.id}`} className="group flex items-center gap-3">
+                <Link prefetch={false} href={withView(`/players/${p.id}`, view)} className="group flex items-center gap-3">
                   <PlayerPhoto src={p.photo} name={p.name} size={36} />
                   <span className="min-w-0">
                     <span className="text-link block truncate font-medium text-text">{p.name}</span>

@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { MatchRow, Shot } from "@/lib/data";
-import { LEAGUE, shortDate } from "@/lib/format";
+import { LEAGUE, shortDate, withView } from "@/lib/format";
 import { Tip, TipRow, useSvgPointer } from "./charts";
 import { Count } from "./count";
 import { EASE, useInView } from "./in-view";
@@ -43,8 +43,8 @@ function ratingTone(r: number | null) {
   return "bg-[color-mix(in_srgb,var(--down)_70%,transparent)] text-accent-ink";
 }
 
-export function MatchCentre({ log, shots, season, seasons, playerId }: {
-  log: MatchRow[]; shots: Shot[]; season: number; seasons: number[]; playerId: number;
+export function MatchCentre({ log, shots, season, seasons, playerId, view }: {
+  log: MatchRow[]; shots: Shot[]; season: number; seasons: number[]; playerId: number; view?: string;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [match, setMatch] = useState<number | null>(null);
@@ -76,7 +76,7 @@ export function MatchCentre({ log, shots, season, seasons, playerId }: {
         {seasons.length > 1 && (
           <div className="flex flex-wrap gap-1.5">
             {seasons.map((s) => (
-              <Link prefetch={false} key={s} href={`/players/${playerId}?season=${s}#matches`} scroll={false}
+              <Link prefetch={false} key={s} href={withView(`/players/${playerId}?season=${s}#matches`, view)} scroll={false}
                 className={`chip ${s === season ? "border-text text-text" : "hover:text-text"}`}>
                 {s}/{String((s + 1) % 100).padStart(2, "0")}
               </Link>

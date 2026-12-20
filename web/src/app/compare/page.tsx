@@ -8,7 +8,7 @@ import { Crest, PlayerPhoto } from "@/components/media";
 import { sharedAxes } from "@/lib/components";
 import { SearchBox } from "@/components/search-box";
 import { asView, getPlayer, getProfiles, topCards, type Player, type PlayerCard, type Profile, type View } from "@/lib/data";
-import { CURRENT_SEASON, eur, gap, LEAGUE, POSITION, shortDate } from "@/lib/format";
+import { CURRENT_SEASON, eur, gap, LEAGUE, POSITION, shortDate, withView } from "@/lib/format";
 import { closeness, TWIN_METRICS } from "@/lib/twins";
 
 export const metadata: Metadata = {
@@ -54,18 +54,18 @@ async function Compare({ searchParams }: { searchParams: SP }) {
         ))}
       </div>
       <section className="relative z-20 mt-6 grid items-stretch gap-4 md:grid-cols-[1fr_auto_1fr]">
-        <Side p={a} colour={A_COLOUR} pick={`/compare?a={id}${ib ? `&b=${ib}` : ""}`} />
+        <Side p={a} colour={A_COLOUR} pick={withView(`/compare?a={id}${ib ? `&b=${ib}` : ""}`, view)} view={view} />
         <div className="relative z-[1] -my-6 flex items-center justify-center md:my-0">
           <span className="display grid h-11 w-11 place-items-center rounded-full border border-line bg-panel text-base text-muted md:h-14 md:w-14 md:text-xl">vs</span>
         </div>
-        <Side p={b} colour={B_COLOUR} pick={`/compare?${ia ? `a=${ia}&` : ""}b={id}`} />
+        <Side p={b} colour={B_COLOUR} pick={withView(`/compare?${ia ? `a=${ia}&` : ""}b={id}`, view)} view={view} />
       </section>
-      {a && b ? <Board a={a} b={b} pa={pa} pb={pb} /> : <Empty a={a} b={b} top={top} />}
+      {a && b ? <Board a={a} b={b} pa={pa} pb={pb} /> : <Empty a={a} b={b} top={top} view={view} />}
     </>
   );
 }
 
-function Side({ p, colour, pick }: { p: Player | null; colour: string; pick: string }) {
+function Side({ p, colour, pick, view }: { p: Player | null; colour: string; pick: string; view: View }) {
   return (
     <div className="card relative p-5 focus-within:z-30" style={p ? { borderColor: colour } : undefined}>
       {p ? (
@@ -75,7 +75,7 @@ function Side({ p, colour, pick }: { p: Player | null; colour: string; pick: str
           </span>
           <div className="min-w-0">
             <p className="label">{p.group ? POSITION[p.group] : "Player"}{p.age != null ? ` · ${p.age}` : ""}</p>
-            <Link prefetch={false} href={`/players/${p.id}`} className="text-link display mt-1 block truncate text-2xl sm:text-3xl">{p.name}</Link>
+            <Link prefetch={false} href={withView(`/players/${p.id}`, view)} className="text-link display mt-1 block truncate text-2xl sm:text-3xl">{p.name}</Link>
             {p.club && (
               <span className="mt-1 flex items-center gap-2 text-sm text-muted">
                 <Crest src={p.clubLogo} name={p.club} size={18} />{p.club}
@@ -234,8 +234,8 @@ function matchups(top: PlayerCard[]): [PlayerCard, PlayerCard][] {
   return out.slice(0, 6);
 }
 
-function Empty({ a, b, top }: { a: Player | null; b: Player | null; top: PlayerCard[] }) {
-  const pickHref = (id: number) => a ? `/compare?a=${a.id}&b=${id}` : b ? `/compare?a=${id}&b=${b.id}` : `/compare?a=${id}`;
+function Empty({ a, b, top, view }: { a: Player | null; b: Player | null; top: PlayerCard[]; view: View }) {
+  const pickHref = (id: number) => withView(a ? `/compare?a=${a.id}&b=${id}` : b ? `/compare?a=${id}&b=${b.id}` : `/compare?a=${id}`, view);
   const picks = top.filter((p) => p.id !== a?.id && p.id !== b?.id).slice(0, 12);
   const pairs = matchups(top);
   return (
@@ -257,7 +257,7 @@ function Empty({ a, b, top }: { a: Player | null; b: Player | null; top: PlayerC
           <p className="label mb-3">Matchups worth a look</p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {pairs.map(([x, y]) => (
-              <Link prefetch={false} key={`${x.id}-${y.id}`} href={`/compare?a=${x.id}&b=${y.id}`}
+              <Link prefetch={false} key={`${x.id}-${y.id}`} href={withView(`/compare?a=${x.id}&b=${y.id}`, view)}
                 className="card link-card group flex items-center gap-3 p-4">
                 <span className="flex flex-none -space-x-3">
                   <span className="rounded-full ring-2 ring-bg"><PlayerPhoto src={x.photo} name={x.name} size={44} /></span>

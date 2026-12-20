@@ -46,3 +46,10 @@ export function shortDate(d: Date | string | null): string {
 
 // Seasons are labelled by start year: 2026 = 2026/27 (matches the backend's CURRENT_SEASON)
 export const CURRENT_SEASON = 2026;
+
+/** Keep the transfer/performance choice on a link: performance rides along as ?value=performance. */
+export function withView(href: string, view: string | undefined): string {
+  if (view !== "performance") return href;
+  const [path, hash] = href.split("#");
+  return `${path}${path.includes("?") ? "&" : "?"}value=performance${hash ? `#${hash}` : ""}`;
+}

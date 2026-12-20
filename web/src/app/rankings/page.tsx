@@ -104,7 +104,7 @@ async function Players({ sp }: { sp: Awaited<SP> }) {
       )}
       <p className="mt-4 text-sm text-muted">{KINDS.find((k) => k.key === kind)!.blurb}</p>
       <section className="card mt-4 p-4 sm:p-6">
-        <PlayerTable players={players} rank />
+        <PlayerTable players={players} rank view={view} />
       </section>
     </>
   );

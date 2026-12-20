@@ -14,7 +14,7 @@ import { asView, getMatchLog, getMatchSeasons, getPlayer, getPlayerRumours, getS
 import { TransferTalk } from "@/components/transfers";
 import { RatingParts, ValueBreakdown } from "@/components/value-explainer";
 import { MatchCentre } from "@/components/match-centre";
-import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate } from "@/lib/format";
+import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate, withView } from "@/lib/format";
 
 // the most valuable players are built ahead; everyone else on first visit, then cached
 export async function generateMetadata(props: PageProps<"/players/[id]">): Promise<Metadata> {
@@ -91,7 +91,7 @@ async function PlayerView({ params, searchParams }:
               )}
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link prefetch={false} href={`/twins?player=${p.id}`} className="chip">Find his twin</Link>
-                <Link prefetch={false} href={`/compare?a=${p.id}`} className="chip">Compare</Link>
+                <Link prefetch={false} href={withView(`/compare?a=${p.id}`, view)} className="chip">Compare</Link>
               </div>
             </div>
           </div>
@@ -100,7 +100,7 @@ async function PlayerView({ params, searchParams }:
           <div className="card p-6" style={{ borderColor: colour }}>
             <div className="flex items-center justify-between gap-3">
               <p className="label">{viewLabel}</p>
-              <ViewToggle id={p.id} view={view} />
+              <ViewToggle id={p.id} view={view} season={typeof sp.season === "string" ? sp.season : null} />
             </div>
             <p className="display mt-2 text-6xl normal-case"><Count duration={1400}>{eur(p.p50)}</Count></p>
             <RangeBar p10={p.p10} p50={p.p50} p90={p.p90} tm={p.tm} colour={colour} />
@@ -252,12 +252,13 @@ async function Talk({ id }: { id: number }) {
   return <TransferTalk rumours={await getPlayerRumours(id)} />;
 }
 
-function ViewToggle({ id, view }: { id: number; view: View }) {
+function ViewToggle({ id, view, season }: { id: number; view: View; season: string | null }) {
+  const base = season ? `/players/${id}?season=${season}` : `/players/${id}`;
   return (
     <div className="flex rounded-full border border-line p-0.5 text-xs">
       {(["transfer", "performance"] as View[]).map((v) => (
         <Link prefetch={false} key={v} scroll={false}
-          href={v === "transfer" ? `/players/${id}` : `/players/${id}?value=performance`}
+          href={withView(base, v)}
           title={v === "transfer" ? "What a club would likely pay: how he plays, plus the market's league, club and age terms"
                                   : "How he plays alone: what tells you where his price is heading"}
           className={`rounded-full px-2.5 py-1 ${v === view ? "bg-text text-bg" : "text-muted hover:text-text"}`}>
@@ -274,13 +275,15 @@ async function Matches({ id, searchParams }: {
 }) {
   const seasons = await getMatchSeasons(id);
   if (!seasons.length) return null;
-  const want = Number((await searchParams).season);
+  const sp = await searchParams;
+  const want = Number(sp.season);
+  const view = asView(sp.value);
   const season = seasons.includes(want) ? want : seasons[0];
   const [log, shots] = await Promise.all([getMatchLog(id, season), getShots(id, season)]);
   if (!log.length) return null;
   return (
     <div id="matches" className="scroll-mt-24">
-      <MatchCentre log={log} shots={shots} season={season} seasons={seasons} playerId={id} />
+      <MatchCentre log={log} shots={shots} season={season} seasons={seasons} playerId={id} view={view} />
     </div>
   );
 }
