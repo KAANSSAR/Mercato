@@ -54,10 +54,17 @@ def club_key(name: str) -> str:
 
 
 def club_similarity(a: str, b: str) -> float:
+    """Word-set similarity, less 2 for each word one name has and the other doesn't. A
+    short name inside a longer one is still a strong match ('Inter' and 'Inter Milan': 98),
+    but never as strong as the club that really has that name: 'Paris FC' is just 'paris'
+    once the noise is gone, which is inside 'paris st germain' too, and the tie swapped
+    PSG and Paris FC."""
     ka, kb = club_key(a), club_key(b)
     if not ka or not kb:
         return 0.0
-    return max(fuzz.token_set_ratio(ka, kb), fuzz.ratio(ka, kb))
+    base = max(fuzz.token_set_ratio(ka, kb), fuzz.ratio(ka, kb))
+    ta, tb = set(ka.split()), set(kb.split())
+    return float(max(base - 2 * len(ta ^ tb), 0.0))
 
 
 def player_key(name: str) -> str:

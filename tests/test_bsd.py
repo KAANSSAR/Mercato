@@ -152,3 +152,16 @@ def test_profile_row():
     assert (r["rating"], r["wage_eur_annual"], r["height_cm"]) == (92.0, 27612000, 195)
     assert r["contract_until"] == D(2034, 6, 30)
     assert "market_value_eur" not in r   # their market value never enters Mercato
+
+
+def test_paris_fc_and_psg_are_not_swapped():
+    from mercato.jobs.bsd_squads import league_plan
+    from mercato.mapping.names import club_similarity
+    assert club_similarity("Paris FC", "Paris FC") > club_similarity("Paris FC", "Paris Saint-Germain")
+    assert club_similarity("Inter", "Inter Milan") >= 95
+    ours = [{"id": 1, "tm_id": 583, "name": "Paris Saint-Germain Football Club"},
+            {"id": 2, "tm_id": 10004, "name": "Paris FC"}]
+    teams = [{"id": 900, "name": "Paris FC"}, {"id": 901, "name": "Paris Saint-Germain"}]
+    for order in (teams, teams[::-1]):
+        lp = league_plan(ours, [], order, {})
+        assert lp.links == {1: 901, 2: 900}
