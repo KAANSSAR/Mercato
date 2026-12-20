@@ -10,7 +10,8 @@ import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { Gap } from "@/components/lists";
 import { Crest, Flag, PlayerPhoto } from "@/components/media";
 import { chartColour } from "@/lib/colour";
-import { asView, getMatchLog, getMatchSeasons, getPlayer, getShots, getTmHistory, type View } from "@/lib/data";
+import { asView, getMatchLog, getMatchSeasons, getPlayer, getPlayerRumours, getShots, getTmHistory, type View } from "@/lib/data";
+import { TransferTalk } from "@/components/transfers";
 import { RatingParts, ValueBreakdown } from "@/components/value-explainer";
 import { MatchCentre } from "@/components/match-centre";
 import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate } from "@/lib/format";
@@ -141,6 +142,10 @@ async function PlayerView({ params, searchParams }:
           ))}
         </section>
 
+        <Suspense fallback={null}>
+          <Talk id={pid} />
+        </Suspense>
+
         <Suspense fallback={<div className="card mt-6 h-64 animate-pulse" />}>
           <Matches id={pid} searchParams={searchParams} />
         </Suspense>
@@ -243,6 +248,10 @@ const VIEW_LABEL: Record<View, string> = { transfer: "Transfer value", performan
 
 /** Transfer value (what a club would likely pay) or performance value (how he plays
  *  alone). Links, so each is its own cached page. */
+async function Talk({ id }: { id: number }) {
+  return <TransferTalk rumours={await getPlayerRumours(id)} />;
+}
+
 function ViewToggle({ id, view }: { id: number; view: View }) {
   return (
     <div className="flex rounded-full border border-line p-0.5 text-xs">

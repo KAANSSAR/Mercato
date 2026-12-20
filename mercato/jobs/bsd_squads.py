@@ -223,6 +223,15 @@ def run(conn, api: Bsd) -> dict:
 
     p = plan(squads, bsd_to_mid, current_by_club, pool)
     with conn.cursor() as cur:
+        # moves to log before the clubs change: a new club, or out of the top five
+        cur.execute("select mercato_id, club_id, coalesce(current_top5, false) from players "
+                    "where mercato_id = any(%s)", ([m for _, m in p.moves] + list(p.left),))
+        was = {m: (c, top5) for m, c, top5 in cur.fetchall()}
+        logged = [(m, was[m][0], c, today) for c, m in p.moves
+                  if m in was and was[m][0] is not None and was[m][0] != c]
+        logged += [(m, was[m][0], None, today) for m in p.left if m in was and was[m][1]]
+        cur.executemany("""insert into club_moves (mercato_id, from_club_id, to_club_id, detected_on)
+                           values (%s, %s, %s, %s) on conflict do nothing""", logged)
         cur.executemany("""insert into id_map (mercato_id, bsd_player_id) values (%s, %s)
                            on conflict (mercato_id) do update set bsd_player_id = excluded.bsd_player_id""",
                         [(m, b) for b, m in p.new_ids])
@@ -247,7 +256,7 @@ def run(conn, api: Bsd) -> dict:
         for c, b in sorted(p.unmatched, key=lambda x: (names.get(x[0]) or "", player_key(x[1]["name"]))):
             w.writerow([names.get(c), b["id"], b["name"], b.get("date_of_birth"), b.get("position")])
     return {**clubs_result, "squads": len(squads), "moved_or_confirmed": len(p.moves),
-            "new_ids": len(p.new_ids), "left_top5": len(p.left), "unmatched": len(p.unmatched),
+            "new_ids": len(p.new_ids), "left_top5": len(p.left), "club_moves": len(logged), "unmatched": len(p.unmatched),
             "requests": api.requests_made, "review_file": str(review)}
 
 

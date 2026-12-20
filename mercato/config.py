@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     # these the media job stores the source image links instead of copies.
     supabase_url: str = ""
     supabase_service_key: str = ""
+    # Google AI Studio key, free tier: reads transfer rumours into rows (jobs/rumours.py)
+    gemini_api_key: str = ""
 
 
 settings = Settings()

@@ -751,3 +751,118 @@ export async function getTwinPool(): Promise<TwinPool> {
   return { seasons: Number(x.seasons ?? 0), careers: Number(x.careers ?? 0),
            first: num(x.first), last: num(x.last) };
 }
+
+// ---------------------------------------------------------------- transfers
+
+export type Probability = "Done" | "Imminent" | "High" | "Medium" | "Low";
+export const PROBABILITIES: Probability[] = ["Imminent", "High", "Medium", "Low"];
+
+type Side = { id: number | null; name: string | null; logo: string | null };
+export type Rumour = {
+  playerId: number | null; player: string; photo: string | null; group: string | null;
+  age: number | null; from: Side; to: Side; kind: string; probability: Probability;
+  fee: number | null; value: number | null; tm: number | null;
+  reports: number; outlets: string[]; firstSeen: string | null; lastSeen: string | null;
+  url: string;
+};
+
+const RUMOUR = (db: postgres.Sql) => db`
+  select r.*, p.name as our_name, p.photo_url, p.position_group,
+         date_part('year', age(p.birth_date))::int as age,
+         fc.name as from_name, fc.logo_url as from_logo, fc.tm_competition as from_league,
+         tc.name as to_name, tc.logo_url as to_logo, tc.tm_competition as to_league,
+         v.p50_eur, t.value_eur as tm_value
+  from rumours r
+  left join players p on p.mercato_id = r.mercato_id
+  left join clubs fc on fc.id = coalesce(r.from_club_id, p.club_id)
+  left join clubs tc on tc.id = r.to_club_id
+  left join valuations v on v.mercato_id = r.mercato_id and v.model_run_id = ${RUN(db, "transfer")}
+  left join lateral (select value_eur from tm_values tv where tv.mercato_id = r.mercato_id
+                     order by as_of desc limit 1) t on true`;
+
+function rumour(x: Record<string, unknown>): Rumour {
+  return {
+    playerId: num(x.mercato_id), player: String(x.our_name ?? x.player_name),
+    photo: (x.photo_url as string) ?? null, group: (x.position_group as string) ?? null, age: num(x.age),
+    from: { id: num(x.from_club_id) ?? null, name: (x.from_name ?? x.from_club ?? null) as string | null,
+            logo: (x.from_logo as string) ?? null },
+    to: { id: num(x.to_club_id), name: (x.to_name ?? x.to_club ?? null) as string | null,
+          logo: (x.to_logo as string) ?? null },
+    kind: String(x.kind ?? "unknown"), probability: x.probability as Probability,
+    fee: num(x.fee_eur), value: num(x.p50_eur), tm: num(x.tm_value),
+    reports: Number(x.n_reports), outlets: (x.outlets as string[]) ?? [],
+    firstSeen: iso(x.first_seen), lastSeen: iso(x.last_seen), url: String(x.latest_url),
+  };
+}
+
+/** Rumours from the last 90 days, newest or biggest first. `league` filters on either club. */
+export async function getRumours(opts: { probability: Probability | null; league: string | null;
+                                         sort: "recent" | "fee"; limit?: number }): Promise<Rumour[]> {
+  "use cache";
+  cacheLife("hours");
+  const { probability, league, sort, limit = 100 } = opts;
+  const r = await rows((db) => db`
+    select * from (${RUMOUR(db)}) x
+    where x.probability <> 'Done'
+      ${probability ? db`and x.probability = ${probability}` : db``}
+      ${league ? db`and (x.to_league = ${league} or x.from_league = ${league})` : db``}
+    order by ${sort === "fee" ? db`x.fee_eur desc nulls last, x.last_seen desc` : db`x.last_seen desc`}
+    limit ${limit}`);
+  return r.map(rumour);
+}
+
+export async function getPlayerRumours(id: number): Promise<Rumour[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    select * from (${RUMOUR(db)}) x where x.mercato_id = ${id}
+    order by x.stage_rank desc, x.last_seen desc limit 6`);
+  return r.map(rumour);
+}
+
+export type Move = {
+  playerId: number; player: string; photo: string | null; group: string | null; age: number | null;
+  from: Side; to: Side; date: string | null; fee: number | null; value: number | null;
+  tm: number | null; source: "squads" | "reported";
+};
+
+/** Done deals: moves the daily squad lists show, with the fee if the news reported one,
+ *  and signings reported as done that the squad lists haven't caught up with yet. */
+export async function getMoves(league: string | null, limit = 100): Promise<Move[]> {
+  "use cache";
+  cacheLife("hours");
+  const r = await rows((db) => db`
+    with m as (
+      select cm.mercato_id, cm.from_club_id, cm.to_club_id, cm.detected_on as date, 'squads' as source,
+             (select percentile_cont(0.5) within group (order by rr.fee_eur) from rumour_reports rr
+              where rr.mercato_id = cm.mercato_id and rr.to_club_id = cm.to_club_id
+                and rr.stage in ('agreed', 'done') and rr.published > cm.detected_on - 120) as fee_eur
+      from club_moves cm
+      union all
+      select r.mercato_id, r.from_club_id, r.to_club_id, r.last_seen::date, 'reported', r.fee_eur
+      from rumours r
+      where r.probability = 'Done' and r.mercato_id is not null and not exists (
+        select 1 from club_moves cm where cm.mercato_id = r.mercato_id
+          and cm.to_club_id is not distinct from r.to_club_id)
+    )
+    select m.*, p.name, p.photo_url, p.position_group, date_part('year', age(p.birth_date))::int as age,
+           fc.name as from_name, fc.logo_url as from_logo, tc.name as to_name, tc.logo_url as to_logo,
+           v.p50_eur, t.value_eur as tm_value
+    from m join players p on p.mercato_id = m.mercato_id
+    left join clubs fc on fc.id = m.from_club_id
+    left join clubs tc on tc.id = m.to_club_id
+    left join valuations v on v.mercato_id = m.mercato_id and v.model_run_id = ${RUN(db, "transfer")}
+    left join lateral (select value_eur from tm_values tv where tv.mercato_id = m.mercato_id
+                       order by as_of desc limit 1) t on true
+    ${league ? db`where fc.tm_competition = ${league} or tc.tm_competition = ${league}` : db``}
+    order by m.date desc, m.fee_eur desc nulls last
+    limit ${limit}`);
+  return r.map((x) => ({
+    playerId: Number(x.mercato_id), player: String(x.name), photo: x.photo_url ?? null,
+    group: x.position_group ?? null, age: num(x.age),
+    from: { id: num(x.from_club_id), name: x.from_name ?? null, logo: x.from_logo ?? null },
+    to: { id: num(x.to_club_id), name: x.to_name ?? null, logo: x.to_logo ?? null },
+    date: iso(x.date), fee: num(x.fee_eur), value: num(x.p50_eur), tm: num(x.tm_value),
+    source: x.source as "squads" | "reported",
+  }));
+}

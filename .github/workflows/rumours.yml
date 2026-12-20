@@ -1,0 +1,21 @@
+name: rumours
+
+# Every four hours: new articles from the transfer news feeds, read into rows by Gemini's
+# free tier (jobs/rumours.py). A run is a few AI requests at most.
+on:
+  schedule:
+    - cron: "47 */4 * * *"
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync
+      - run: uv run python -m mercato.jobs.rumours
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

@@ -99,6 +99,7 @@ body {
 
   /* header links: a soft pill behind them on hover, and on the page you're on */
   .nav-link {
+    white-space: nowrap;
     padding: 0.4rem 0.8rem;
     border-radius: 999px;
     color: var(--muted);
