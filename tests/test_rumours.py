@@ -83,7 +83,8 @@ def test_rows_from_ai_moves():
              {"player": "X Y", "from_club": "Atalanta", "to_club": "Atalanta",
               "kind": "permanent", "stage": "bid"},                        # same club: dropped
              {"player": "", "kind": "loan", "stage": "bid"},
-             {"player": "Z", "kind": "weird", "stage": "rumour"}]
+             {"player": "Z", "to_club": "Juventus", "kind": "weird", "stage": "rumour"},
+             {"player": "W", "from_club": "Atalanta", "kind": "permanent", "stage": "interest"}]  # nowhere: dropped
     rows = to_rows(item, moves, CLUBS, ps)
     assert len(rows) == 2
     r = rows[0]

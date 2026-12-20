@@ -28,13 +28,13 @@ import httpx
 from mercato.config import settings
 from mercato.mapping.names import club_similarity, player_key, player_similarity
 
-# Feeds that publish transfer news for each league, checked to load on 20 Dec 2026
+# Feeds that publish transfer news for each league, checked to load on 20 Dec 2026 (Get
+# French Football News turns away scripts, so Ligue 1 comes through the others)
 FEEDS = {
     "TEAMtalk": "https://www.teamtalk.com/feed",
     "Football365": "https://www.football365.com/feed",
     "Football España": "https://www.football-espana.net/feed",
     "Football Italia": "https://football-italia.net/feed/",
-    "Get French Football News": "https://www.getfootballnewsfrance.com/feed/",
     "Bulinews": "https://bulinews.com/rss.xml",
 }
 # Gemini's free tier: a handful of requests a minute, so a pause between batches
@@ -163,9 +163,16 @@ class Gemini:
         body = {"contents": [{"parts": [{"text": text}]}],
                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json",
                                      "responseSchema": SCHEMA}}
+        r = None
         for attempt in range(4):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-            r = self.client.post(url, json=body, headers={"x-goog-api-key": self.key}, timeout=120)
+            try:
+                r = self.client.post(url, json=body, headers={"x-goog-api-key": self.key}, timeout=120)
+            except httpx.TransportError:
+                if attempt == 3:
+                    raise
+                time.sleep(10 * (attempt + 1))  # a dropped connection: wait and try again
+                continue
             self.calls += 1
             if r.status_code == 404 and self.model != FALLBACK_MODEL:
                 self.model = FALLBACK_MODEL
@@ -176,7 +183,8 @@ class Gemini:
             r.raise_for_status()
             parts = r.json()["candidates"][0]["content"]["parts"]
             return json.loads("".join(p.get("text", "") for p in parts))
-        r.raise_for_status()
+        if r is not None:
+            r.raise_for_status()
         return []
 
 
@@ -223,6 +231,8 @@ def to_rows(item: dict, moves: list[dict], clubs, players) -> list[dict]:
         from_id, to_id = best_club(frm, clubs), best_club(to, clubs)
         if to_id and to_id == from_id and kind != "extension":
             continue  # a misread: moving to the club he's at
+        if not to and kind != "extension":
+            continue  # "could leave" with nowhere named: not a move we can show
         key = (name, to or "")
         if key in seen:
             continue
