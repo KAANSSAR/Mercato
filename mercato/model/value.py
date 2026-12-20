@@ -400,7 +400,7 @@ def refine_market(pool: pd.DataFrame, result: dict, rounds: int = MARKET_ROUNDS)
     against the euro prices the scale actually produces, a few rounds."""
     spec = result["market"]
     for _ in range(rounds):
-        v = value(pool, result)
+        v = value(pool, {**result, "explain": False})
         reg = regulars(v).to_numpy()
         f = pool[reg]
         resid = np.log(v.loc[reg, "tm_value"].to_numpy(float) / v.loc[reg, "p50"].to_numpy(float))
@@ -462,12 +462,14 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
     slope = np.ones(len(v))
     parts = ([(v["line"] == ln).to_numpy() for ln in LINE_NAMES] if mode == "rank_line"
              else [np.ones(len(v), dtype=bool)])
+    scales = []  # (part, raw -> log euro, shrink (mid, rho) or None): for the breakdown
     for m in parts:
         r = reg & m
         if r.sum() < 20:  # too few regulars in this line: use the whole market
             r = reg
         to_eur = euro_scale(log_raw[r], np.log(v.loc[r, "tm_value"].to_numpy(float)),
                             "rank" if mode == "rank_line" else mode)
+        scales.append([m, to_eur, None])
         x = log_raw[m]
         logs[m] = np.column_stack([to_eur(x + lo), to_eur(x), to_eur(x + hi)])
         # local slope of the scale at each player, so the drivers are in euros
@@ -477,7 +479,7 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
         # line isn't, on average, the most expensive (no ranking agrees perfectly), so pull
         # each line towards its middle by how well Mercato's order matches the market's.
         # Without it the top 5% came out 21% over and the bottom half 22% under (v3.5)
-        for m in parts:
+        for k, m in enumerate(parts):
             r = reg & m
             if r.sum() < 20:
                 continue
@@ -485,6 +487,7 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
             rho = float(np.clip(np.corrcoef(logs[r, 1], y)[0, 1], 0.3, 1.0))
             mid = float(np.median(y))
             logs[m] = mid + rho * (logs[m] - mid)
+            scales[k][2] = (mid, rho)
     v["p10"], v["p50"], v["p90"] = np.exp(logs[:, 0]), np.exp(logs[:, 1]), np.exp(logs[:, 2])
     cap = result["cap"]
     v["capped"] = v["p50"] > cap
@@ -521,7 +524,112 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
         has = ~np.isnan(proj).all(axis=1)
         v["projected_peak"] = np.nan
         v.loc[has, "projected_peak"] = np.nanmax(proj[has, :HORIZON + 1], axis=1)
+        if result.get("explain", True):
+            v["breakdown"] = breakdown(pool, result, v, log_raw, scales, reg)
+            v["inputs"] = inputs(pool, reg)
     return v
+
+
+# ---------- explaining a value ----------
+
+BREAKDOWN_AGE = 27.0
+# per 90 or success rates behind each rating part, shown on the player page with where he
+# ranks among regulars in his position
+INPUT_STATS = ["g90", "a90", "xg90", "xa90", "key_passes90", "big_chances90", "prog_carries90",
+               "tackle_pct", "aerial_pct", "duel_pct", "pass_pct", "long_pct", "cross_pct",
+               "padj_interceptions90", "padj_recoveries90", "padj_tackles90", "prevention90",
+               "errors90", "goals_prevented90", "share_1y", "share_best"]
+
+
+def _market_groups(spec: dict) -> dict[str, list[int]]:
+    """Columns of _market_basis by the step they explain."""
+    nl = len(spec["leagues"]) - 1
+    nb = len(MARKET_AGE_EDGES) - 2
+    ne, ng = len(ELITE_AGE_BANDS), len(MARKET_GROUPS)
+    return {"league": list(range(nl)), "club": [nl], "ucl": [nl + 1],
+            "age_market": list(range(nl + 2, nl + 2 + nb + ne)),
+            "position": list(range(nl + 2 + nb + ne, nl + 2 + nb + ne + ng))}
+
+
+def breakdown(pool: pd.DataFrame, result: dict, v: pd.DataFrame, log_raw: np.ndarray,
+              scales: list, reg: np.ndarray) -> list[dict]:
+    """How each value is reached, in euros, from the model's own numbers: a typical regular
+    in his position at 27, then how he plays, his age and seasons left, then (transfer value)
+    the market's league, club, Champions League, age and position terms, then the pull
+    towards the middle and the cap. Each step is taken on his line's own price list, so
+    the steps add up to his value exactly."""
+    spec = result.get("market")
+    mterm = market_term(pool, spec)
+    perf = log_raw - mterm  # how he plays, at his age (and the age curve, if on)
+    perf27, _ = raw_value(pool.assign(age=BREAKDOWN_AGE),
+                          {**result, "market": None, "age_curve": None})
+    groups = {}
+    if spec:
+        X = _market_basis(pool, spec)
+        c = np.asarray(spec["coef"])
+        groups = {g: X[:, idx] @ c[idx] for g, idx in _market_groups(spec).items()}
+        groups["position"] = groups["position"] + (mterm - sum(groups.values()))  # the clip
+    out = [None] * len(v)
+    for m, to_eur, shr in scales:
+        r = reg & m
+        if not r.any():
+            continue
+        med = {g: float(np.median(x[r])) for g, x in groups.items()}
+        base = float(np.median(perf27[r])) + sum(med.values())
+        idx = np.flatnonzero(m)
+        cum = np.full(len(idx), base)
+        levels = [np.exp(to_eur(cum))]
+        names = []
+        cum = perf27[idx] + sum(med.values())
+        levels.append(np.exp(to_eur(cum)))
+        names.append("play")
+        cum = perf[idx] + sum(med.values())
+        levels.append(np.exp(to_eur(cum)))
+        names.append("age")
+        for g, x in groups.items():
+            cum = cum + x[idx] - med[g]
+            levels.append(np.exp(to_eur(cum)))
+            names.append(g)
+        L = np.column_stack(levels)
+        unshrunk = L[:, -1]
+        for j, i in enumerate(idx):
+            steps = [[n, round(float(L[j, k + 1] - L[j, k]), -5) + 0.0]
+                     for k, n in enumerate(names)]
+            p50 = float(v["p50"].iloc[i])
+            if shr is not None:
+                mid, rho = shr
+                shrunk = float(np.exp(mid + rho * (np.log(unshrunk[j]) - mid)))
+                steps.append(["middle", round(shrunk - float(unshrunk[j]), -5)])
+            else:
+                shrunk = float(unshrunk[j])
+            if p50 < shrunk - 1:
+                steps.append(["cap", round(p50 - shrunk, -5)])
+            out[i] = {"start": round(float(L[j, 0]), -5), "age_ref": BREAKDOWN_AGE,
+                      "steps": steps, "end": round(p50, -5)}
+    return out
+
+
+def inputs(pool: pd.DataFrame, reg: np.ndarray) -> list[dict]:
+    """The numbers behind each rating part, with his percentile among regulars in his
+    position: {stat: [value, percentile]}."""
+    groups = pool["group"].to_numpy()
+    out = [{} for _ in range(len(pool))]
+    for st in INPUT_STATS:
+        if st not in pool:
+            continue
+        x = pd.to_numeric(pool[st], errors="coerce").to_numpy(float)
+        pct = np.full(len(x), np.nan)
+        for g in set(groups):
+            m = groups == g
+            ref = np.sort(x[m & reg & np.isfinite(x)])
+            if len(ref) >= 10:
+                # ties share the middle of their run (every keeper's 0 goals: 50th, not 100th)
+                lo_ = np.searchsorted(ref, x[m], side="left")
+                hi_ = np.searchsorted(ref, x[m], side="right")
+                pct[m] = 100 * (lo_ + hi_) / 2 / len(ref)
+        for i in np.flatnonzero(np.isfinite(x) & np.isfinite(pct)):
+            out[i][st] = [round(float(x[i]), 3), round(pct[i])]
+    return out
 
 
 def euro_scale(log_raw_reg: np.ndarray, log_tm_reg: np.ndarray, mode: str):
@@ -698,14 +806,25 @@ def save(result: dict, values: pd.DataFrame, variant: str = "pure") -> dict:
         run_id = cur.fetchone()[0]
         cur.execute("select tm_player_id, mercato_id from id_map where tm_player_id is not null")
         mid = dict(cur.fetchall())
+        has_b = "breakdown" in values
         rows = [(run_id, mid[int(r.player_id)], float(r.p10), float(r.p50), float(r.p90),
                  Jsonb(r.drivers), bool(r.capped), bool(r.low_confidence), float(r.rating),
-                 Jsonb(r.components))
+                 Jsonb(r.components),
+                 Jsonb(r.breakdown) if has_b and r.breakdown else None,
+                 Jsonb(r.inputs) if has_b and r.inputs else None)
                 for r in values.itertuples() if int(r.player_id) in mid]
         with conn.pipeline():
             cur.executemany("insert into valuations (model_run_id, mercato_id, p10_eur, p50_eur, "
-                            "p90_eur, shap, capped, low_confidence, rating, components) "
-                            "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+                            "p90_eur, shap, capped, low_confidence, rating, components, "
+                            "breakdown, inputs) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+                            "%s, %s)", rows)
+        # older runs keep their values (the history charts) but not the detail, which only
+        # the latest run of each variant shows: the free database is 500 MB
+        cur.execute("""update valuations set components = '{}', shap = '{}', breakdown = null,
+                       inputs = null
+                       where model_run_id in (select id from model_runs where variant = %s
+                                              and id < %s)
+                         and (breakdown is not null or components <> '{}')""", (variant, run_id))
         conn.commit()
     return {"model_run_id": run_id, "valuations": len(rows), "saved_to": str(out)}
 

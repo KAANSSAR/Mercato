@@ -47,8 +47,21 @@ export type PlayerCard = {
   clubAsOf: string | null;
 };
 
+/** Which of the model's values to show. Transfer value: what a club would likely pay, with
+ *  the market's league, club, Champions League and age terms (the default). Performance
+ *  value: how he plays alone, which is what tells you where a price is heading. */
+export type View = "transfer" | "performance";
+export const VIEWS: View[] = ["transfer", "performance"];
+export function asView(x: unknown): View {
+  return x === "performance" ? "performance" : "transfer";
+}
+
+// the latest run of that value (runs from before v3.3 had no variant: the latest overall)
+const RUN = (db: postgres.Sql, view: View) => db`coalesce(
+  (select max(id) from model_runs where variant = ${view}), (select max(id) from model_runs))`;
+
 // the latest model run's valuation and the latest Transfermarkt value, per player
-const CARD = (db: postgres.Sql) => db`
+const CARD = (db: postgres.Sql, view: View = "transfer") => db`
   select p.mercato_id, p.name, p.photo_url, p.position_group, p.club_as_of,
          date_part('year', age(p.birth_date))::int as age,
          c.id as club_id, c.name as club, c.logo_url as club_logo,
@@ -59,7 +72,7 @@ const CARD = (db: postgres.Sql) => db`
   left join clubs c on c.id = p.club_id
   left join nations n on n.id = p.nation_id
   left join valuations v on v.mercato_id = p.mercato_id
-       and v.model_run_id = (select max(id) from model_runs)
+       and v.model_run_id = ${RUN(db, view)}
   left join lateral (select value_eur from tm_values tv where tv.mercato_id = p.mercato_id
                      order by as_of desc limit 1) t on true`;
 
@@ -96,9 +109,16 @@ export type Player = PlayerCard & {
   availability: string | null;
   injuryType: string | null;
   injuryReturn: string | null;
+  view: View;
+  breakdown: Breakdown | null;
+  inputs: Record<string, [number, number]>;
 };
 
-export async function getPlayer(id: number): Promise<Player | null> {
+/** How his value is reached: from a typical regular in his line, aged 27, through each
+ *  step to his value. Steps add up to end exactly (to rounding). */
+export type Breakdown = { start: number; age_ref: number; steps: [string, number][]; end: number };
+
+export async function getPlayer(id: number, view: View = "transfer"): Promise<Player | null> {
   "use cache";
   cacheLife("days");
   const r = await rows((db) => db`
@@ -109,13 +129,13 @@ export async function getPlayer(id: number): Promise<Player | null> {
            c.id as club_id, c.name as club, c.logo_url as club_logo, c.tm_competition,
            c.colour_primary as c1, c.colour_secondary as c2,
            n.id as nation_id, n.name as nation, n.flag_code, n.colour_primary as n1, n.colour_secondary as n2,
-           v.p10_eur, v.p50_eur, v.p90_eur, v.shap, v.rating, v.components,
+           v.p10_eur, v.p50_eur, v.p90_eur, v.shap, v.rating, v.components, v.breakdown, v.inputs,
            coalesce(v.low_confidence, true) as low_confidence, coalesce(v.capped, false) as capped,
            m.version, t.value_eur as tm_value, t.as_of as tm_as_of
     from players p
     left join clubs c on c.id = p.club_id
     left join nations n on n.id = p.nation_id
-    left join model_runs m on m.id = (select max(id) from model_runs)
+    left join model_runs m on m.id = ${RUN(db, view)}
     left join valuations v on v.mercato_id = p.mercato_id and v.model_run_id = m.id
     left join lateral (select value_eur, as_of from tm_values tv where tv.mercato_id = p.mercato_id
                        order by as_of desc limit 1) t on true
@@ -135,6 +155,8 @@ export async function getPlayer(id: number): Promise<Player | null> {
     valuedAt: iso(x.run_at), clubSource: x.club_source ?? null, inTop5: Boolean(x.current_top5),
     availability: x.availability ?? null, injuryType: x.injury_type || null,
     injuryReturn: iso(x.injury_return),
+    view, breakdown: (x.breakdown as Breakdown) ?? null,
+    inputs: (x.inputs as Record<string, [number, number]>) ?? {},
   };
 }
 
@@ -272,14 +294,17 @@ export async function getSquad(clubId: number): Promise<PlayerCard[]> {
 
 export type RankingKind = "top" | "under" | "over";
 
-export async function getRanking(kind: RankingKind, groups: string[], limit = 50):
-    Promise<PlayerCard[]> {
+export async function getRanking(kind: RankingKind, groups: string[], limit = 50,
+                                 view: View = "transfer"): Promise<PlayerCard[]> {
   "use cache";
   cacheLife("days");
   // under and over: regulars only (no low-confidence values), Transfermarkt €5m and up,
-  // so a €1m bench player at 3x doesn't top the list
+  // so a €1m bench player at 3x doesn't top the list. Always on performance value: the
+  // backtest found its gap to Transfermarkt is what tells you where a price is heading
+  // (transfer value already prices in the club and league, so its gap mostly doesn't)
+  const run: View = kind === "top" ? view : "performance";
   const r = await rows((db) => db`
-    select * from (${CARD(db)}) s
+    select * from (${CARD(db, run)}) s
     where s.position_group = any(${groups}::text[]) and s.p50_eur is not null
       and s.mercato_id in (select mercato_id from players where current_top5)
       and (${kind}::text = 'top' or (not s.low_confidence and s.tm_value >= 5000000))
@@ -561,7 +586,8 @@ export async function getRunHistory(): Promise<RunPoint[]> {
       select r.id, r.version, r.run_at, v.p50_eur::float8 as p, v.low_confidence,
              (select value_eur from tm_values t where t.mercato_id = v.mercato_id
                 and t.as_of <= r.run_at::date order by as_of desc limit 1)::float8 as tm
-      from model_runs r join valuations v on v.model_run_id = r.id),
+      from model_runs r join valuations v on v.model_run_id = r.id
+      where r.variant in ('transfer', 'pure')),
     ranked as (
       select id, rank() over (partition by id order by p) as rp,
                  rank() over (partition by id order by tm) as rt

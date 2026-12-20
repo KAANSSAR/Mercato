@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { PlayerTable } from "@/components/lists";
 import { Loader } from "@/components/logo";
 import { Crest } from "@/components/media";
-import { getFifaRanking, getGfrClubs, getGfrLeagues, getRanking, type RankingKind } from "@/lib/data";
+import { asView, getFifaRanking, getGfrClubs, getGfrLeagues, getRanking, type RankingKind, type View } from "@/lib/data";
 import { LINES, shortDate, type Line } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Rankings" };
@@ -19,8 +19,8 @@ const BOARDS: { key: Board; label: string }[] = [
 
 const KINDS: { key: RankingKind; label: string; blurb: string }[] = [
   { key: "top", label: "Most valuable", blurb: "Highest Mercato values." },
-  { key: "under", label: "Undervalued", blurb: "Mercato values most above Transfermarkt (regulars worth €5m and up)." },
-  { key: "over", label: "Overvalued", blurb: "Mercato values most below Transfermarkt (regulars worth €5m and up)." },
+  { key: "under", label: "Undervalued", blurb: "Performance value most above Transfermarkt (regulars worth €5m and up). Performance value leaves out the league, club and market terms: in the backtest, its gap is what told you where a price was heading." },
+  { key: "over", label: "Overvalued", blurb: "Performance value most below Transfermarkt (regulars worth €5m and up)." },
 ];
 
 // GFR's country slugs for the club filter
@@ -70,8 +70,10 @@ async function Players({ sp }: { sp: Awaited<SP> }) {
   const kind = (KINDS.find((k) => k.key === one(sp.kind))?.key ?? "top") as RankingKind;
   const line = (LINES.find((l) => l.key === one(sp.line))?.key ?? "ATT") as Line;
   const groups = LINES.find((l) => l.key === line)!.groups;
-  const players = await getRanking(kind, groups);
-  const link = (k: string, l: string) => `/rankings?kind=${k}&line=${l}`;
+  const view: View = asView(one(sp.value));
+  const players = await getRanking(kind, groups, 50, view);
+  const link = (k: string, l: string, v: View = view) =>
+    `/rankings?kind=${k}&line=${l}${k === "top" && v === "performance" ? "&value=performance" : ""}`;
   return (
     <>
       <div className="mt-6 flex flex-wrap gap-2">
@@ -90,6 +92,16 @@ async function Players({ sp }: { sp: Awaited<SP> }) {
           </Link>
         ))}
       </div>
+      {kind === "top" && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {(["transfer", "performance"] as View[]).map((v) => (
+            <Link prefetch={false} key={v} href={link(kind, line, v)} scroll={false}
+              className={`chip ${v === view ? "border-text text-text" : "hover:text-text"}`}>
+              {v === "transfer" ? "Transfer value" : "Performance value"}
+            </Link>
+          ))}
+        </div>
+      )}
       <p className="mt-4 text-sm text-muted">{KINDS.find((k) => k.key === kind)!.blurb}</p>
       <section className="card mt-4 p-4 sm:p-6">
         <PlayerTable players={players} rank />

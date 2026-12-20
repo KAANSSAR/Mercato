@@ -10,7 +10,8 @@ import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { Gap } from "@/components/lists";
 import { Crest, Flag, PlayerPhoto } from "@/components/media";
 import { chartColour } from "@/lib/colour";
-import { getMatchLog, getMatchSeasons, getPlayer, getShots, getTmHistory } from "@/lib/data";
+import { asView, getMatchLog, getMatchSeasons, getPlayer, getShots, getTmHistory, type View } from "@/lib/data";
+import { RatingParts, ValueBreakdown } from "@/components/value-explainer";
 import { MatchCentre } from "@/components/match-centre";
 import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate } from "@/lib/format";
 
@@ -38,8 +39,12 @@ async function PlayerView({ params, searchParams }:
   const { id } = await params;
   const pid = Number(id);
   if (!Number.isInteger(pid)) notFound();
-  const [p, history] = await Promise.all([getPlayer(pid), getTmHistory(pid)]);
+  const sp = await searchParams;
+  const view = asView(sp.value);
+  const [p, history] = await Promise.all([getPlayer(pid, view), getTmHistory(pid)]);
   if (!p) notFound();
+  const viewLabel = VIEW_LABEL[view];
+  const ctx = { age: p.age, league: p.league, club: p.club, group: p.group };
 
   const colour = chartColour(...p.clubColours);
   const proj = Array.isArray(p.components.projected_rating)
@@ -92,7 +97,10 @@ async function PlayerView({ params, searchParams }:
 
           {/* what he's worth */}
           <div className="card p-6" style={{ borderColor: colour }}>
-            <p className="label">Mercato value</p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="label">{viewLabel}</p>
+              <ViewToggle id={p.id} view={view} />
+            </div>
             <p className="display mt-2 text-6xl normal-case"><Count duration={1400}>{eur(p.p50)}</Count></p>
             <RangeBar p10={p.p10} p50={p.p50} p90={p.p90} tm={p.tm} colour={colour} />
             <div className="mt-5 flex items-center justify-between border-t border-line pt-4 text-sm">
@@ -172,6 +180,45 @@ async function PlayerView({ params, searchParams }:
           </div>
         </section>
 
+        {/* how we got here */}
+        {(p.breakdown || Object.keys(p.inputs).length > 0) && (
+          <section id="explain" className="mt-6 grid scroll-mt-24 gap-6 lg:grid-cols-2">
+            {p.breakdown && (
+              <div className="card p-6">
+                <p className="label">How we got here</p>
+                <h2 className="mt-1 text-xl font-semibold">From a typical regular to {eur(p.breakdown.end)}</h2>
+                <div className="mt-4">
+                  <ValueBreakdown b={p.breakdown} ctx={ctx} name={p.name} components={p.components}
+                    colour={colour} viewLabel={viewLabel} />
+                </div>
+                <p className="mt-4 text-xs text-dim">
+                  Every step is the model&apos;s own arithmetic, taken on his position&apos;s price
+                  list, so the steps add up to his value.
+                  {view === "transfer"
+                    ? " Switch to performance value to see him without the league, club and market terms."
+                    : " Transfer value adds what the market pays for his league, club and age."}
+                </p>
+              </div>
+            )}
+            {Object.keys(p.inputs).length > 0 && (
+              <div className="card p-6">
+                <p className="label">What drives his rating</p>
+                <h2 className="mt-1 text-xl font-semibold">
+                  Each part, and the numbers behind it
+                </h2>
+                <div className="mt-4">
+                  <RatingParts components={p.components} inputs={p.inputs} group={p.group} colour={colour} />
+                </div>
+                <p className="mt-4 text-xs text-dim">
+                  Percentiles are against regulars in his position. Per 90 numbers are weighted
+                  towards recent seasons and pulled towards the position&apos;s average until he
+                  has played enough.
+                </p>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* value over time */}
         <section className="card mt-6 p-6">
           <p className="label">Value over time</p>
@@ -182,11 +229,32 @@ async function PlayerView({ params, searchParams }:
         </section>
 
         <p className="mt-6 text-xs text-dim">
-          Model {p.modelVersion ?? "–"}. Mercato values players from how they play, not what they
-          were sold for; Transfermarkt sets only the euro scale for the whole market, never an
-          individual player&apos;s value. <Link prefetch={false} href="/#method" className="underline">How it works</Link>.
+          Model {p.modelVersion ?? "–"}. Performance value comes from how he plays alone;
+          transfer value adds what the market pays for his league, club, Champions League
+          football and age, fitted as a handful of numbers for every player. Transfermarkt sets
+          the euro scale and those terms, never an individual player&apos;s value. <Link prefetch={false} href="/#method" className="underline">How it works</Link>.
         </p>
       </div>
+    </div>
+  );
+}
+
+const VIEW_LABEL: Record<View, string> = { transfer: "Transfer value", performance: "Performance value" };
+
+/** Transfer value (what a club would likely pay) or performance value (how he plays
+ *  alone). Links, so each is its own cached page. */
+function ViewToggle({ id, view }: { id: number; view: View }) {
+  return (
+    <div className="flex rounded-full border border-line p-0.5 text-xs">
+      {(["transfer", "performance"] as View[]).map((v) => (
+        <Link prefetch={false} key={v} scroll={false}
+          href={v === "transfer" ? `/players/${id}` : `/players/${id}?value=performance`}
+          title={v === "transfer" ? "What a club would likely pay: how he plays, plus the market's league, club and age terms"
+                                  : "How he plays alone: what tells you where his price is heading"}
+          className={`rounded-full px-2.5 py-1 ${v === view ? "bg-text text-bg" : "text-muted hover:text-text"}`}>
+          {v === "transfer" ? "Transfer" : "Performance"}
+        </Link>
+      ))}
     </div>
   );
 }

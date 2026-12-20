@@ -280,3 +280,18 @@ def test_performance_value_has_no_market_terms():
     prep = prepare(d, current_rows(d), min_test_moves=30)
     assert "market" not in fit(prep, market=False, verbose=False)
     assert fit(prep, verbose=False).get("market") is not None
+
+
+def test_breakdown_adds_up_to_the_value_in_both_views():
+    from mercato.model.train import current_rows
+    from mercato.model.value import fit, prepare
+    d, _ = synthetic_world()
+    prep = prepare(d, current_rows(d), min_test_moves=30)
+    for kw in ({}, {"market": False}):
+        v = fit(prep, verbose=False, **kw)["values"]
+        for b in v["breakdown"]:
+            assert b is not None
+            assert abs(b["start"] + sum(x for _, x in b["steps"]) - b["end"]) <= 1e6
+        keys = {k for b in v["breakdown"] for k, _ in b["steps"]}
+        assert ({"league", "club", "middle"} <= keys) == (kw == {})
+        assert all(0 <= p <= 100 for i in v["inputs"] for _, p in i.values())

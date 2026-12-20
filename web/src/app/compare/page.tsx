@@ -7,7 +7,7 @@ import { Loader } from "@/components/logo";
 import { Crest, PlayerPhoto } from "@/components/media";
 import { sharedAxes } from "@/lib/components";
 import { SearchBox } from "@/components/search-box";
-import { getPlayer, getProfiles, topCards, type Player, type PlayerCard, type Profile } from "@/lib/data";
+import { asView, getPlayer, getProfiles, topCards, type Player, type PlayerCard, type Profile, type View } from "@/lib/data";
 import { CURRENT_SEASON, eur, gap, LEAGUE, POSITION, shortDate } from "@/lib/format";
 import { closeness, TWIN_METRICS } from "@/lib/twins";
 
@@ -35,13 +35,24 @@ export default function ComparePage(props: PageProps<"/compare">) {
 async function Compare({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const ia = idOf(one(sp.a)), ib = idOf(one(sp.b));
+  const view: View = asView(one(sp.value));
   const [a, b, pa, pb, top] = await Promise.all([
-    ia ? getPlayer(ia) : null, ib ? getPlayer(ib) : null,
+    ia ? getPlayer(ia, view) : null, ib ? getPlayer(ib, view) : null,
     ia ? getProfiles(ia) : [], ib ? getProfiles(ib) : [], topCards(24),
   ]);
 
+  const q = (v: View) => [ia && `a=${ia}`, ib && `b=${ib}`, v === "performance" && "value=performance"]
+    .filter(Boolean).join("&");
   return (
     <>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {(["transfer", "performance"] as View[]).map((v) => (
+          <Link prefetch={false} key={v} href={`/compare?${q(v)}`} scroll={false}
+            className={`chip ${v === view ? "border-text text-text" : "hover:text-text"}`}>
+            {v === "transfer" ? "Transfer value" : "Performance value"}
+          </Link>
+        ))}
+      </div>
       <section className="relative z-20 mt-6 grid items-stretch gap-4 md:grid-cols-[1fr_auto_1fr]">
         <Side p={a} colour={A_COLOUR} pick={`/compare?a={id}${ib ? `&b=${ib}` : ""}`} />
         <div className="relative z-[1] -my-6 flex items-center justify-center md:my-0">

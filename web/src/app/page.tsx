@@ -31,7 +31,7 @@ export default function Home() {
           {[
             ["1 · Rating", "How well he plays for his position, 0 to 100: goals and assists per 90 weighted for match difficulty and league, his team's results with him on the pitch, his minutes, and the level he plays at."],
             ["2 · Projection", "How that rating is likely to move over every season he has left, learned from ten years of players at every age. Good seasons partly fade, young players improve, older ones decline."],
-            ["3 · Price", "Players are ranked within their line and priced on the market's own price list. Transfermarkt sets only the euro scale, never one player's value."],
+            ["3 · Price", "Performance value: players ranked within their line and priced on the market's own price list. Transfer value adds what the market pays for league, club, Champions League football and age, as a handful of numbers for everyone. Every player page shows how his value is reached, step by step."],
           ].map(([t, d]) => (
             <div key={t} className="card p-6">
               <h3 className="font-semibold">{t}</h3>
@@ -73,6 +73,7 @@ async function Lists() {
           <h2 className="display text-3xl">Undervalued by the market</h2>
           <Link prefetch={false} href="/rankings?kind=under" className="text-sm text-muted hover:text-text">See all →</Link>
         </div>
+        <p className="mt-1 text-sm text-muted">Performance value against Transfermarkt: how they play, before the market&apos;s league and club premiums.</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[...underAtt, ...underMid].map((p) => <PlayerTile key={p.id} p={p} />)}
         </div>
