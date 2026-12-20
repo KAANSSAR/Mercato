@@ -94,7 +94,7 @@ Mercato's own club Elo ─┘      (Python jobs)                         (server
 |---|---|---|
 | `squads` | daily | Current squads from API-Football, so transfers show up between dataset releases |
 | `gfr` | daily | League, club and FIFA ratings from Global Football Rankings |
-| `model` | weekly | Refits the model, writes valuations, the track record and Twin Finder profiles |
+| `model` | monthly | Refits the model, writes valuations, the track record and Twin Finder profiles |
 | `media` | weekly | Club crests, flags, player photos and kit colours |
 | `plan-check` | daily | Watches the API-Football plan and quota |
 | `ci` | every push | Ruff and pytest |

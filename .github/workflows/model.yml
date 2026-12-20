@@ -1,13 +1,13 @@
 name: model
 
-# Weekly: fresh Transfermarkt dataset from the transfermarkt-datasets project's public
+# Monthly: fresh Transfermarkt dataset from the transfermarkt-datasets project's public
 # download (no login), refit the model (a new model run, so the site's values and run
 # history move), then redo the track record (a season joins on its own once a full year of
 # data follows it).
 # Once API-Football Pro is in and match data flows daily, this can run after post-match.
 on:
   schedule:
-    - cron: "41 3 * * 1"  # Mondays 03:41 UTC
+    - cron: "41 3 1 * *"  # the 1st of each month, 03:41 UTC
   workflow_dispatch:
 
 jobs:

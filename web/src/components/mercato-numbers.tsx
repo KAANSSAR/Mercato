@@ -5,7 +5,7 @@ import { GapExplorer, LeagueExplorer, RunHistory, TrackExplorer } from "./number
 
 // Everything here reads the database through cached queries (refreshed within the hour),
 // so it moves on its own: today's numbers with every model run, the run history with one
-// point per run, and the track record whenever the weekly job finds a new season to test.
+// point per run, and the track record whenever the model job finds a new season to test.
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const signed = (v: number) => `${v >= 0 ? "+" : "−"}${Math.round(Math.abs(v) * 100)}%`;
@@ -58,8 +58,8 @@ export async function MercatoNumbers() {
             {[
               ["Daily", "Squads", "Current squads, injuries and match stats from Bzzoiro Sports Data."],
               ["Daily", "Club and league strength", "Global Football Rankings and the FIFA ranking, scraped each morning."],
-              ["Weekly", "Model", "Refit on the latest data: a new run, new values, a new point on the chart."],
-              ["Weekly", "Track record", "Re-tested; a season joins once a full year has played out after it."],
+              ["Monthly", "Model", "Refit on the latest data: a new run, new values, a new point on the chart."],
+              ["Monthly", "Track record", "Re-tested; a season joins once a full year has played out after it."],
               ["Hourly", "This page", "Reads the database fresh, so every new run shows up on its own."],
             ].map(([when, what, how]) => (
               <li key={what} className="flex gap-3">
