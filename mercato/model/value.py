@@ -773,6 +773,24 @@ def backtest(d: Data, weights: dict | None = None, scale: str = "rank_line",
 
 # ---------- save ----------
 
+def with_deal_terms(cur, values: pd.DataFrame) -> pd.DataFrame:
+    """Transfer value only: his contract and a seller under pressure (model.deal)."""
+    from mercato.model import deal
+
+    cur.execute("select mercato_id, contract_until, club_id from players where mercato_id = any(%s)",
+                (values["mercato_id"].astype(int).tolist(),))
+    info = pd.DataFrame(cur.fetchall(), columns=["mercato_id", "contract_until", "club_id"])
+    cur.execute("select league, season, home_club_id, away_club_id, home_goals, away_goals "
+                "from bsd_events where season >= extract(year from now())::int - 1")
+    events = pd.DataFrame(cur.fetchall(), columns=["league", "season", "home_club_id",
+                                                   "away_club_id", "home_goals", "away_goals"])
+    out = deal.apply(values, info, deal.pressured_clubs(events), pd.Timestamp.now().normalize(),
+                     regulars(values).to_numpy())
+    print(f"deal terms: typical contract {out.attrs['contract_ref_days']:.0f} days left, "
+          f"{(out['seller_factor'] < 1).sum()} players at clubs under pressure")
+    return out
+
+
 def save(result: dict, values: pd.DataFrame, variant: str = "pure") -> dict:
     from psycopg.types.json import Jsonb
 
@@ -806,13 +824,17 @@ def save(result: dict, values: pd.DataFrame, variant: str = "pure") -> dict:
         run_id = cur.fetchone()[0]
         cur.execute("select tm_player_id, mercato_id from id_map where tm_player_id is not null")
         mid = dict(cur.fetchall())
+        values = values[values["player_id"].astype(int).isin(mid)].reset_index(drop=True)
+        values["mercato_id"] = values["player_id"].astype(int).map(mid)
+        if variant == "transfer":
+            values = with_deal_terms(cur, values)
         has_b = "breakdown" in values
-        rows = [(run_id, mid[int(r.player_id)], float(r.p10), float(r.p50), float(r.p90),
+        rows = [(run_id, int(r.mercato_id), float(r.p10), float(r.p50), float(r.p90),
                  Jsonb(r.drivers), bool(r.capped), bool(r.low_confidence), float(r.rating),
                  Jsonb(r.components),
                  Jsonb(r.breakdown) if has_b and r.breakdown else None,
                  Jsonb(r.inputs) if has_b and r.inputs else None)
-                for r in values.itertuples() if int(r.player_id) in mid]
+                for r in values.itertuples()]
         with conn.pipeline():
             cur.executemany("insert into valuations (model_run_id, mercato_id, p10_eur, p50_eur, "
                             "p90_eur, shap, capped, low_confidence, rating, components, "

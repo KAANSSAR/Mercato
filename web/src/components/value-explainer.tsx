@@ -6,7 +6,7 @@ import { AXIS, axesFor } from "@/lib/components";
 import { better, PART_STATS, STAT, startLabel, statValue, stepText, summary } from "@/lib/explain";
 import { eur } from "@/lib/format";
 
-type Ctx = { age: number | null; league: string | null; club: string | null; group: string | null };
+import type { Ctx } from "@/lib/explain";
 
 function signed(x: number) {
   if (Math.abs(x) < 50_000) return "±€0m";

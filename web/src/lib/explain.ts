@@ -17,7 +17,8 @@ export function startLabel(group: string | null, ageRef: number): string {
   return `A typical regular ${LINE_NOUN[LINE_OF[group ?? ""] ?? ""] ?? "player"}, aged ${ageRef}`;
 }
 
-type Ctx = { age: number | null; league: string | null; club: string | null; group: string | null };
+export type Ctx = { age: number | null; league: string | null; club: string | null; group: string | null;
+             contractUntil?: string | null };
 
 /** Each step: its label, and a line on what it is for this player. */
 export function stepText(key: string, c: Ctx): { label: string; about: string } {
@@ -40,6 +41,16 @@ export function stepText(key: string, c: Ctx): { label: string; about: string } 
       return { label: "The market and his position", about: "How the market prices his position within his line" };
     case "middle":
       return { label: "Pull towards the middle", about: "No ranking is perfect, so a best guess at a price sits closer to the typical one at both ends" };
+    case "contract": {
+      const months = c.contractUntil
+        ? Math.max(0, Math.round((new Date(c.contractUntil).getTime() - Date.now()) / (30.44 * 86400000)))
+        : null;
+      return { label: "His contract",
+               about: `${months != null ? `${months} month${months === 1 ? "" : "s"} left. ` : ""}The less time a club can keep him, the less leverage it has: fees fall as a contract runs down (CIES Football Observatory's fee model), against a typical regular's contract` };
+    }
+    case "seller":
+      return { label: "A seller under pressure",
+               about: `${c.club ?? "His club"} is in the relegation places, and a club that has to sell rarely gets full value. A 10% discount: Mercato's own assumption, not an estimate` };
     case "cap":
       return { label: "Cap", about: "Values are capped at the highest fee the market has paid" };
     default:

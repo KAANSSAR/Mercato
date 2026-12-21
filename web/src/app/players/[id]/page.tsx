@@ -45,7 +45,7 @@ async function PlayerView({ params, searchParams }:
   const [p, history] = await Promise.all([getPlayer(pid, view), getTmHistory(pid)]);
   if (!p) notFound();
   const viewLabel = VIEW_LABEL[view];
-  const ctx = { age: p.age, league: p.league, club: p.club, group: p.group };
+  const ctx = { age: p.age, league: p.league, club: p.club, group: p.group, contractUntil: p.contractUntil };
 
   const colour = chartColour(...p.clubColours);
   const proj = Array.isArray(p.components.projected_rating)
@@ -200,8 +200,8 @@ async function PlayerView({ params, searchParams }:
                   Every step is the model&apos;s own arithmetic, taken on his position&apos;s price
                   list, so the steps add up to his value.
                   {view === "transfer"
-                    ? " Switch to performance value to see him without the league, club and market terms."
-                    : " Transfer value adds what the market pays for his league, club and age."}
+                    ? " Switch to performance value to see him without the league, club, market and contract terms."
+                    : " Transfer value adds what the market pays for his league, club and age, and what his contract and his club's position do to the deal."}
                 </p>
               </div>
             )}
@@ -236,7 +236,8 @@ async function PlayerView({ params, searchParams }:
         <p className="mt-6 text-xs text-dim">
           Model {p.modelVersion ?? "–"}. Performance value comes from how he plays alone;
           transfer value adds what the market pays for his league, club, Champions League
-          football and age, fitted as a handful of numbers for every player. Transfermarkt sets
+          football and age, fitted as a handful of numbers for every player, then adjusts for his
+          contract and for a seller in the relegation places. Transfermarkt sets
           the euro scale and those terms, never an individual player&apos;s value. <Link prefetch={false} href="/#method" className="underline">How it works</Link>.
         </p>
       </div>

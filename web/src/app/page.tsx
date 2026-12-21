@@ -31,7 +31,7 @@ export default function Home() {
           {[
             ["1 · Rating", "How well he plays for his position, 0 to 100: goals and assists per 90 weighted for match difficulty and league, his team's results with him on the pitch, his minutes, and the level he plays at."],
             ["2 · Projection", "How that rating is likely to move over every season he has left, learned from ten years of players at every age. Good seasons partly fade, young players improve, older ones decline."],
-            ["3 · Price", "Performance value: players ranked within their line and priced on the market's own price list. Transfer value adds what the market pays for league, club, Champions League football and age, as a handful of numbers for everyone. Every player page shows how his value is reached, step by step."],
+            ["3 · Price", "Performance value: players ranked within their line and priced on the market's own price list. Transfer value adds what the market pays for league, club, Champions League football and age, as a handful of numbers for everyone, then what the deal itself does: less as his contract runs down, and less again if his club is in the relegation places. Every player page shows how his value is reached, step by step."],
           ].map(([t, d]) => (
             <div key={t} className="card p-6">
               <h3 className="font-semibold">{t}</h3>
