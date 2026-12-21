@@ -7,8 +7,8 @@ export type Story = { slug: string; title: string; dek: string; kicker: string }
 export const STORIES: Story[] = [
   {
     slug: "most-valuable",
-    kicker: "Every summer since 2015",
-    title: "The most valuable footballers of the decade",
+    kicker: "Every summer since 2017",
+    title: "The most valuable footballers, summer by summer",
     dek: "Mercato re-run as of 1 July each year, with only what was known then. Who sat at the top, who stayed there, and how far the ceiling rose.",
   },
   {

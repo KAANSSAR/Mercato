@@ -4,7 +4,7 @@ import { STORIES } from "@/lib/stories";
 
 export const metadata: Metadata = {
   title: "Stories",
-  description: "Data stories from Mercato: the most valuable footballers of the decade, which clubs overpay, and more.",
+  description: "Data stories from Mercato: the most valuable footballers since 2017, which clubs overpay, and more.",
 };
 
 export default function StoriesPage() {
@@ -13,7 +13,7 @@ export default function StoriesPage() {
       <p className="label">Stories</p>
       <h1 className="display mt-1 text-5xl">What the numbers say</h1>
       <p className="mt-4 max-w-2xl text-sm text-muted">
-        Short reads from ten years of Mercato values and the fees clubs actually paid.
+        Short reads from nearly a decade of Mercato values and the fees clubs actually paid.
         Each one has an image ready to share.
       </p>
       <div className="rise mt-8 grid gap-4 sm:grid-cols-2">

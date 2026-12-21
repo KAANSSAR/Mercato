@@ -32,7 +32,7 @@ from scipy.stats import spearmanr
 from mercato.model.value import VERSION, backtest_rows, fit, load, prepare, regulars
 
 FIRST_YEAR = 2019               # 1 July of each year from here, while a full year follows it
-HISTORY_FIRST = 2015            # the stories go back further than the scored track record
+HISTORY_FIRST = 2017            # the stories go back further (the data is too thin before 2017)
 FEE_MIN = 1_000_000              # ignore token fees
 
 
