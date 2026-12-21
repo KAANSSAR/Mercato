@@ -26,7 +26,7 @@ export async function GET() {
   return storyCard({
     kicker: story("who-overpays").kicker,
     title: "Which clubs overpay?",
-    foot: `Median fee over the player's Mercato value going in, ${o.deals.toLocaleString("en")} fees for top-five-league regulars since ${o.byYear[0]?.year ?? ""}.`,
+    foot: `Median fee over a fair price (between Mercato's value and Transfermarkt's), ${o.deals.toLocaleString("en")} fees for top-five-league regulars since ${o.byYear[0]?.year ?? ""}.`,
     body: o.clubs.length ? (
       <div style={{ display: "flex", flexDirection: "column" }}>
         <Label colour={C.down}>Pay the most over value</Label>

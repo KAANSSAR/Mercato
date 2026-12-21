@@ -15,7 +15,7 @@ export const STORIES: Story[] = [
     slug: "who-overpays",
     kicker: "Fees against value",
     title: "Which clubs overpay?",
-    dek: "Every fee paid for a top-five-league regular, next to the Mercato value he had going in. Some clubs pay over the odds year after year. Some almost never do.",
+    dek: "Every fee paid for a top-five-league regular, next to what he was worth going in, and what he was worth a year later. Some clubs pay over the odds year after year. Some almost never do.",
   },
 ];
 

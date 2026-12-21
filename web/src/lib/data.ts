@@ -904,61 +904,105 @@ export type ClubSpend = {
   club: string; clubId: number | null; logo: string | null; deals: number;
   premium: number; paid: number; valued: number;
 };
+export type ClubHindsight = {
+  club: string; clubId: number | null; logo: string | null; deals: number;
+  kept: number; // a year on, the typical signing was worth this share of his fee
+};
 export type Deal = {
   year: number; date: string; name: string; playerId: number | null; from: string | null;
-  to: string | null; toId: number | null; fee: number; value: number; premium: number;
+  to: string | null; toId: number | null; fee: number; value: number; tm: number | null;
+  premium: number; later: number | null; stayed: boolean | null;
 };
-export type Overpay = { clubs: ClubSpend[]; over: Deal[]; under: Deal[];
-                        byYear: { year: number; deals: number; premium: number }[]; deals: number };
+export type Overpay = { clubs: ClubSpend[]; hindsight: ClubHindsight[]; over: Deal[];
+                        under: Deal[]; byYear: { year: number; deals: number; premium: number }[];
+                        deals: number };
 
 // a buying club needs this many fees for its median to mean anything
 export const OVERPAY_MIN_DEALS = 6;
 // single deals need a real fee to be a story
 export const OVERPAY_MIN_FEE = 20_000_000;
 
+// Each fee against a fair price going in: the middle (geometric mean) of Mercato's value and
+// Transfermarkt's, so neither one's miss alone makes a deal look dear or cheap. A single deal
+// only counts as an overpay when the fee beat both, and a bargain when it was under both.
+// "A year on" is the player's value the next 1 July, from the same yearly refits (for clubs,
+// the same middle of Mercato's and Transfermarkt's).
 export async function getOverpay(): Promise<Overpay> {
   "use cache";
   cacheLife("days");
-  const [clubs, deals, years] = await Promise.all([
+  const [clubs, hindsight, over, under, years] = await Promise.all([
     rows((db) => db`
+      with f as (select f.*, sqrt(f.value_eur * coalesce(f.tm_value_eur, f.value_eur)) as fair
+                 from fee_history f where f.regular and not f.low_confidence)
       select f.to_club_name, c.id as club_id, c.logo_url, count(*) as deals,
-             percentile_cont(0.5) within group (order by f.fee_eur / f.value_eur) - 1 as premium,
-             sum(f.fee_eur) as paid, sum(f.value_eur) as valued
-      from fee_history f left join clubs c on c.tm_club_id = f.to_tm_club_id
-      where f.regular and not f.low_confidence and f.to_club_name is not null
+             percentile_cont(0.5) within group (order by f.fee_eur / f.fair) - 1 as premium,
+             sum(f.fee_eur) as paid, sum(f.fair) as valued
+      from f left join clubs c on c.tm_club_id = f.to_tm_club_id
+      where f.to_club_name is not null
       group by f.to_tm_club_id, f.to_club_name, c.id, c.logo_url
       having count(*) >= ${OVERPAY_MIN_DEALS}
       order by premium desc`),
     rows((db) => db`
-      select f.*, h.name, (f.fee_eur / f.value_eur - 1) as premium, m.mercato_id, c.id as to_id
+      select f.to_club_name, c.id as club_id, c.logo_url, count(*) as deals,
+             percentile_cont(0.5) within group
+               (order by sqrt(h.value_eur * coalesce(h.tm_value_eur, h.value_eur)) / f.fee_eur) as kept
       from fee_history f
-      join value_history h on h.as_of = f.as_of and h.tm_player_id = f.tm_player_id
-      left join id_map m on m.tm_player_id = f.tm_player_id
+      join value_history h on h.tm_player_id = f.tm_player_id
+                          and h.as_of = (f.as_of + interval '1 year')::date
       left join clubs c on c.tm_club_id = f.to_tm_club_id
-      where f.regular and not f.low_confidence and f.fee_eur >= ${OVERPAY_MIN_FEE}
-      order by f.fee_eur / f.value_eur desc`),
+      where f.regular and not f.low_confidence and f.to_club_name is not null
+      group by f.to_tm_club_id, f.to_club_name, c.id, c.logo_url
+      having count(*) >= ${OVERPAY_MIN_DEALS}
+      order by kept desc`),
+    deals(db => db`f.fee_eur > greatest(f.value_eur, coalesce(f.tm_value_eur, 0))`,
+          db => db`greatest(f.value_eur, coalesce(f.tm_value_eur, 0))`, "desc"),
+    deals(db => db`f.fee_eur < least(f.value_eur, coalesce(f.tm_value_eur, f.value_eur))`,
+          db => db`least(f.value_eur, coalesce(f.tm_value_eur, f.value_eur))`, "asc"),
     rows((db) => db`
       select as_of, count(*) as deals,
-             percentile_cont(0.5) within group (order by fee_eur / value_eur) - 1 as premium
+             percentile_cont(0.5) within group
+               (order by fee_eur / sqrt(value_eur * coalesce(tm_value_eur, value_eur))) - 1 as premium
       from fee_history where regular and not low_confidence group by as_of order by as_of`),
   ]);
-  const deal = (x: postgres.Row): Deal => ({
-    year: Number(iso(x.as_of)!.slice(0, 4)), date: iso(x.transfer_date)!,
-    name: String(x.name), playerId: num(x.mercato_id),
-    from: x.from_club_name ?? null, to: x.to_club_name ?? null, toId: num(x.to_id),
-    fee: Number(x.fee_eur), value: Number(x.value_eur), premium: Number(x.premium),
+  const club = (x: postgres.Row) => ({
+    club: String(x.to_club_name), clubId: num(x.club_id), logo: x.logo_url ?? null,
+    deals: Number(x.deals),
   });
-  const all = deals.map(deal);
   return {
-    clubs: clubs.map((x) => ({
-      club: String(x.to_club_name), clubId: num(x.club_id), logo: x.logo_url ?? null,
-      deals: Number(x.deals), premium: Number(x.premium), paid: Number(x.paid),
-      valued: Number(x.valued),
-    })),
-    over: all.slice(0, 10),
-    under: all.slice(-10).reverse(),
+    clubs: clubs.map((x) => ({ ...club(x), premium: Number(x.premium), paid: Number(x.paid),
+                               valued: Number(x.valued) })),
+    hindsight: hindsight.map((x) => ({ ...club(x), kept: Number(x.kept) })),
+    over, under,
     byYear: years.map((x) => ({ year: Number(iso(x.as_of)!.slice(0, 4)), deals: Number(x.deals),
                                 premium: Number(x.premium) })),
     deals: years.reduce((s, x) => s + Number(x.deals), 0),
   };
+}
+
+type Frag = postgres.Sql;
+
+/** Single deals of OVERPAY_MIN_FEE or more that pass `where`, furthest from `ref` first. */
+async function deals(where: (db: Frag) => postgres.PendingQuery<postgres.Row[]>,
+                     ref: (db: Frag) => postgres.PendingQuery<postgres.Row[]>,
+                     dir: "asc" | "desc", limit = 10): Promise<Deal[]> {
+  const r = await rows((db) => db`
+    select f.*, h.name, f.fee_eur / ${ref(db)} - 1 as premium, m.mercato_id, c.id as to_id,
+           n.value_eur as later, n.tm_club_id as later_club
+    from fee_history f
+    join value_history h on h.as_of = f.as_of and h.tm_player_id = f.tm_player_id
+    left join value_history n on n.tm_player_id = f.tm_player_id
+                             and n.as_of = (f.as_of + interval '1 year')::date
+    left join id_map m on m.tm_player_id = f.tm_player_id
+    left join clubs c on c.tm_club_id = f.to_tm_club_id
+    where f.regular and not f.low_confidence and f.fee_eur >= ${OVERPAY_MIN_FEE} and ${where(db)}
+    order by f.fee_eur / ${ref(db)} ${dir === "desc" ? db`desc` : db`asc`}
+    limit ${limit}`);
+  return r.map((x) => ({
+    year: Number(iso(x.as_of)!.slice(0, 4)), date: iso(x.transfer_date)!,
+    name: String(x.name), playerId: num(x.mercato_id),
+    from: x.from_club_name ?? null, to: x.to_club_name ?? null, toId: num(x.to_id),
+    fee: Number(x.fee_eur), value: Number(x.value_eur), tm: num(x.tm_value_eur),
+    premium: Number(x.premium), later: num(x.later),
+    stayed: x.later == null ? null : Number(x.later_club) === Number(x.to_tm_club_id),
+  }));
 }

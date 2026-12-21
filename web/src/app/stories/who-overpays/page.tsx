@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Loader } from "@/components/logo";
 import { Crest } from "@/components/media";
 import { Bar, Empty, Section, StoryHead } from "@/components/stories";
-import { type ClubSpend, type Deal, getOverpay, OVERPAY_MIN_DEALS, OVERPAY_MIN_FEE } from "@/lib/data";
+import { type ClubHindsight, type ClubSpend, type Deal, getOverpay, OVERPAY_MIN_DEALS, OVERPAY_MIN_FEE } from "@/lib/data";
 import { eur } from "@/lib/format";
 import { pct, story } from "@/lib/stories";
 
@@ -51,8 +51,12 @@ function ClubRows({ clubs, max }: { clubs: ClubSpend[]; max: number }) {
 function Deals({ deals }: { deals: Deal[] }) {
   return (
     <div className="card divide-y divide-line">
+      <div className="label hidden grid-cols-[1fr_5rem_5rem_5rem_6.5rem_4.5rem] gap-3 px-4 py-2 text-right sm:grid">
+        <span className="text-left">Deal</span><span>Fee</span><span>Mercato</span><span>TM</span>
+        <span>A year on</span><span />
+      </div>
       {deals.map((d) => (
-        <div key={`${d.name}${d.date}`} className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-2.5 sm:grid-cols-[1fr_6rem_6rem_4rem]">
+        <div key={`${d.name}${d.date}`} className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-2.5 sm:grid-cols-[1fr_5rem_5rem_5rem_6.5rem_4.5rem]">
           <span className="min-w-0">
             {d.playerId ? <Link href={`/players/${d.playerId}`} className="font-medium hover:text-accent">{d.name}</Link>
               : <span className="font-medium">{d.name}</span>}
@@ -60,9 +64,36 @@ function Deals({ deals }: { deals: Deal[] }) {
           </span>
           <span className="num hidden text-right sm:block">{eur(d.fee)}</span>
           <span className="num hidden text-right text-muted sm:block">{eur(d.value)}</span>
+          <span className="num hidden text-right text-muted sm:block">{eur(d.tm)}</span>
+          <span className="num hidden text-right text-muted sm:block"
+            title={d.stayed === false ? "had moved on by then" : undefined}>
+            {d.later == null ? "–" : eur(d.later)}{d.stayed === false && <span className="text-dim"> *</span>}
+          </span>
           <span className="num text-right" style={{ color: colour(d.premium) }}>{pct(d.premium)}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function KeptRows({ clubs }: { clubs: ClubHindsight[] }) {
+  return (
+    <div className="card divide-y divide-line">
+      {clubs.map((c) => {
+        const col = c.kept >= 1 ? "var(--up)" : "var(--down)";
+        return (
+          <div key={c.club} className="grid grid-cols-[1.5rem_1fr_auto] items-center gap-3 px-4 py-2.5 sm:grid-cols-[1.5rem_1fr_10rem_5rem]">
+            <Crest src={c.logo} name={c.club} size={22} />
+            <span className="min-w-0">
+              {c.clubId ? <Link href={`/clubs/${c.clubId}`} className="font-medium hover:text-accent">{c.club}</Link>
+                : <span className="font-medium">{c.club}</span>}
+              <span className="block text-xs text-muted">{c.deals} signings followed up</span>
+            </span>
+            <span className="hidden sm:block"><Bar value={Math.min(c.kept, 2)} max={2} colour={col} /></span>
+            <span className="num text-right" style={{ color: col }}>{Math.round(c.kept * 100)}%</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -89,7 +120,7 @@ async function Body() {
         <div className="card p-5">
           <p className="label">Typical year</p>
           <p className="num mt-2 text-3xl" style={{ color: colour(median) }}>{pct(median)}</p>
-          <p className="mt-1 text-xs text-muted">the fee against Mercato&apos;s value</p>
+          <p className="mt-1 text-xs text-muted">the fee against a fair price going in</p>
         </div>
         <div className="card p-5">
           <p className="label">Biggest overpayer</p>
@@ -99,8 +130,9 @@ async function Body() {
       </div>
 
       <Section title="The clubs that pay over the odds"
-        note={<>Each club&apos;s typical signing: the median fee over the player&apos;s Mercato value going in.
-          Clubs with at least {OVERPAY_MIN_DEALS} signings. Orange is paying more than the value, green less.</>}>
+        note={<>Each club&apos;s typical signing: the median fee over a fair price going in, halfway
+          between Mercato&apos;s value and Transfermarkt&apos;s, so one bad value can&apos;t swing it.
+          Clubs with at least {OVERPAY_MIN_DEALS} signings. Orange is paying more, green less.</>}>
         <ClubRows clubs={over} max={max} />
       </Section>
 
@@ -108,6 +140,13 @@ async function Body() {
         note="The best at buying below value. A low number can mean good scouting, a strong hand in talks, or buying from clubs that had to sell.">
         <ClubRows clubs={under} max={max} />
       </Section>}
+
+      <Section title="Did it work out?"
+        note="A year after the move, what was the typical signing worth, as a share of his fee? Over 100% means the club got more than it paid for. The value is the middle of Mercato's and Transfermarkt's the next summer, so it rewards signings that played well and kept their price.">
+        <KeptRows clubs={o.hindsight.slice(0, 8)} />
+        <p className="label mt-6 mb-3">Lost the most</p>
+        <KeptRows clubs={o.hindsight.slice(-8).reverse().filter((c) => !o.hindsight.slice(0, 8).includes(c))} />
+      </Section>
 
       <Section title="The whole market, year by year"
         note="The typical fee against value each window. When it climbs, everyone is paying more for the same footballer.">
@@ -123,11 +162,13 @@ async function Body() {
       </Section>
 
       <Section title="The biggest overpays"
-        note={`Fees of ${eur(OVERPAY_MIN_FEE)} or more, furthest over the value Mercato had for the player that summer. Fee, then value.`}>
+        note={<>Fees of {eur(OVERPAY_MIN_FEE)} or more that beat both Mercato&apos;s value and
+          Transfermarkt&apos;s, furthest over the higher of the two. A year on is his Mercato value
+          the next summer (* if he&apos;d already moved on).</>}>
         <Deals deals={o.over} />
       </Section>
 
-      <Section title="The best bargains" note="The same, furthest under.">
+      <Section title="The best bargains" note="Fees under both values, furthest under the lower one.">
         <Deals deals={o.under} />
       </Section>
 
@@ -135,7 +176,9 @@ async function Body() {
         <p className="max-w-3xl text-sm text-muted">
           For each 1 July we re-ran Mercato&apos;s transfer value using only what was known that day,
           then lined it up with every fee of €1m or more paid for that player in the next twelve
-          months. Only regulars with a confident value count. Fees are Transfermarkt&apos;s reported
+          months. Only regulars with a confident value count. Older refits miss more, defenders
+          and keepers especially, so every fee is judged against both Mercato and Transfermarkt:
+          a deal only looks dear when it beat both. Fees are Transfermarkt&apos;s reported
           figures, including add-ons where they were reported, so a deal with big add-ons can look
           dearer than it was. Paying over the value isn&apos;t always a mistake: a club can need a
           player more than the market average does.
