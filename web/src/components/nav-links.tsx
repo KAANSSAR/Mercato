@@ -21,8 +21,9 @@ function Plain() {
       <Link href="/rankings" className="nav-link">Rankings</Link>
       <Link href="/rankings?kind=under" className="nav-link">Undervalued</Link>
       <Link href="/transfers" className="nav-link">Transfers</Link>
+      <Link href="/stories" className="nav-link hidden md:inline-block">Stories</Link>
       <Link href="/twins" className="nav-link hidden xl:inline-block">Twin Finder</Link>
-      <Link href="/compare" className="nav-link hidden lg:inline-block">Compare</Link>
+      <Link href="/compare" className="nav-link hidden xl:inline-block">Compare</Link>
       <Link href="/#method" className="nav-link">How it works</Link>
     </>
   );
@@ -37,8 +38,9 @@ function Live() {
       <Link href="/rankings" className="nav-link" aria-current={on(path === "/rankings" && kind !== "under")}>Rankings</Link>
       <Link href="/rankings?kind=under" className="nav-link" aria-current={on(path === "/rankings" && kind === "under")}>Undervalued</Link>
       <Link href="/transfers" className="nav-link" aria-current={on(path === "/transfers")}>Transfers</Link>
+      <Link href="/stories" className="nav-link hidden md:inline-block" aria-current={on(path.startsWith("/stories"))}>Stories</Link>
       <Link href="/twins" className="nav-link hidden xl:inline-block" aria-current={on(path === "/twins")}>Twin Finder</Link>
-      <Link href="/compare" className="nav-link hidden lg:inline-block" aria-current={on(path === "/compare")}>Compare</Link>
+      <Link href="/compare" className="nav-link hidden xl:inline-block" aria-current={on(path === "/compare")}>Compare</Link>
       <SectionLink id="method" className="nav-link">How it works</SectionLink>
     </>
   );

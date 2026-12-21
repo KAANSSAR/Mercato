@@ -8,7 +8,7 @@ import { SectionLink } from "./section-link";
 /** Phones: the main pages as a pill bar floating above the bottom edge, always in reach of a
  *  thumb: Rankings, Twin Finder, Compare and Search, with Home in the middle away from the
  *  home page. Search opens a sheet above the bar with the search box and the rest of the
- *  site (Undervalued, Transfers, How it works). The current page is lit. */
+ *  site (Undervalued, Transfers, Stories, How it works). The current page is lit. */
 export function BottomNav() {
   const [searching, setSearching] = useState(false);
   return (
@@ -52,6 +52,7 @@ function SearchSheet({ close }: { close: () => void }) {
         <div className="mb-2 flex flex-wrap justify-center gap-1.5" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) close(); }}>
           <Link href="/rankings?kind=under" className={more}><Small d={GEM} />Undervalued</Link>
           <Link href="/transfers" className={more}><Small d={SWAP} />Transfers</Link>
+          <Link href="/stories" className={more}><Small d={BOOK} />Stories</Link>
           <SectionLink id="method" className={more}><Small d={HELP_D} />How it works</SectionLink>
         </div>
         <SearchBox placeholder="Search players, clubs, countries" big dropUp />
@@ -92,6 +93,7 @@ function Items({ path, kind, plain, search, searching }:
 }
 
 const SWAP = "M7 4L3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8";
+const BOOK = "M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 21V5M8 7h7";
 const GEM = "M6 3h12l4 6-10 12L2 9zM2 9h20M12 21L8 9l4-6 4 6z";
 const HELP_D = "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01";
 

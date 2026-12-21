@@ -866,3 +866,99 @@ export async function getMoves(league: string | null, limit = 100): Promise<Move
     source: x.source as "squads" | "reported",
   }));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Data stories: the track record's yearly refits, kept per player (value_history) and against
+// the fees paid in the year after each refit (fee_history). Transfermarkt ids, linked to our
+// players and clubs where we have them.
+
+export type TopPlayer = {
+  year: number; rank: number; tmId: number; name: string; club: string | null; clubId: number | null;
+  line: string | null; age: number | null; value: number; tmValue: number | null;
+  playerId: number | null; photo: string | null;
+};
+
+export async function getTopByYear(n = 10): Promise<TopPlayer[]> {
+  "use cache";
+  cacheLife("days");
+  const r = await rows((db) => db`
+    select x.*, m.mercato_id, p.photo_url, c.id as club_id from (
+      select h.*, row_number() over (partition by h.as_of order by h.value_eur desc) as rank
+      from value_history h where h.regular
+    ) x
+    left join id_map m on m.tm_player_id = x.tm_player_id
+    left join players p on p.mercato_id = m.mercato_id
+    left join clubs c on c.tm_club_id = x.tm_club_id
+    where x.rank <= ${n}
+    order by x.as_of, x.rank`);
+  return r.map((x) => ({
+    year: Number(iso(x.as_of)!.slice(0, 4)), rank: Number(x.rank), tmId: Number(x.tm_player_id),
+    name: String(x.name),
+    club: x.club_name ?? null, clubId: num(x.club_id), line: x.line ?? null,
+    age: x.age == null ? null : Math.floor(Number(x.age)), value: Number(x.value_eur),
+    tmValue: num(x.tm_value_eur), playerId: num(x.mercato_id), photo: x.photo_url ?? null,
+  }));
+}
+
+export type ClubSpend = {
+  club: string; clubId: number | null; logo: string | null; deals: number;
+  premium: number; paid: number; valued: number;
+};
+export type Deal = {
+  year: number; date: string; name: string; playerId: number | null; from: string | null;
+  to: string | null; toId: number | null; fee: number; value: number; premium: number;
+};
+export type Overpay = { clubs: ClubSpend[]; over: Deal[]; under: Deal[];
+                        byYear: { year: number; deals: number; premium: number }[]; deals: number };
+
+// a buying club needs this many fees for its median to mean anything
+export const OVERPAY_MIN_DEALS = 6;
+// single deals need a real fee to be a story
+export const OVERPAY_MIN_FEE = 20_000_000;
+
+export async function getOverpay(): Promise<Overpay> {
+  "use cache";
+  cacheLife("days");
+  const [clubs, deals, years] = await Promise.all([
+    rows((db) => db`
+      select f.to_club_name, c.id as club_id, c.logo_url, count(*) as deals,
+             percentile_cont(0.5) within group (order by f.fee_eur / f.value_eur) - 1 as premium,
+             sum(f.fee_eur) as paid, sum(f.value_eur) as valued
+      from fee_history f left join clubs c on c.tm_club_id = f.to_tm_club_id
+      where f.regular and not f.low_confidence and f.to_club_name is not null
+      group by f.to_tm_club_id, f.to_club_name, c.id, c.logo_url
+      having count(*) >= ${OVERPAY_MIN_DEALS}
+      order by premium desc`),
+    rows((db) => db`
+      select f.*, h.name, (f.fee_eur / f.value_eur - 1) as premium, m.mercato_id, c.id as to_id
+      from fee_history f
+      join value_history h on h.as_of = f.as_of and h.tm_player_id = f.tm_player_id
+      left join id_map m on m.tm_player_id = f.tm_player_id
+      left join clubs c on c.tm_club_id = f.to_tm_club_id
+      where f.regular and not f.low_confidence and f.fee_eur >= ${OVERPAY_MIN_FEE}
+      order by f.fee_eur / f.value_eur desc`),
+    rows((db) => db`
+      select as_of, count(*) as deals,
+             percentile_cont(0.5) within group (order by fee_eur / value_eur) - 1 as premium
+      from fee_history where regular and not low_confidence group by as_of order by as_of`),
+  ]);
+  const deal = (x: postgres.Row): Deal => ({
+    year: Number(iso(x.as_of)!.slice(0, 4)), date: iso(x.transfer_date)!,
+    name: String(x.name), playerId: num(x.mercato_id),
+    from: x.from_club_name ?? null, to: x.to_club_name ?? null, toId: num(x.to_id),
+    fee: Number(x.fee_eur), value: Number(x.value_eur), premium: Number(x.premium),
+  });
+  const all = deals.map(deal);
+  return {
+    clubs: clubs.map((x) => ({
+      club: String(x.to_club_name), clubId: num(x.club_id), logo: x.logo_url ?? null,
+      deals: Number(x.deals), premium: Number(x.premium), paid: Number(x.paid),
+      valued: Number(x.valued),
+    })),
+    over: all.slice(0, 10),
+    under: all.slice(-10).reverse(),
+    byYear: years.map((x) => ({ year: Number(iso(x.as_of)!.slice(0, 4)), deals: Number(x.deals),
+                                premium: Number(x.premium) })),
+    deals: years.reduce((s, x) => s + Number(x.deals), 0),
+  };
+}
