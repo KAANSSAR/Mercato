@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Loader } from "@/components/logo";
 import { PlayerPhoto } from "@/components/media";
 import { Bar, Empty, Section, StoryHead } from "@/components/stories";
-import { getTopByYear, type TopPlayer } from "@/lib/data";
+import { getTopByYear, topCards, type TopPlayer } from "@/lib/data";
 import { eur, POSITION } from "@/lib/format";
 import { stayers as staying, story } from "@/lib/stories";
 
@@ -34,7 +34,7 @@ function Name({ p }: { p: TopPlayer }) {
 }
 
 async function Body({ searchParams }: { searchParams: PageProps<"/stories/most-valuable">["searchParams"] }) {
-  const top = await getTopByYear(10);
+  const [top, [now]] = await Promise.all([getTopByYear(10), topCards(1)]);
   if (!top.length) return <Empty />;
   const years = [...new Set(top.map((p) => p.year))];
   const sp = await searchParams;
@@ -65,6 +65,15 @@ async function Body({ searchParams }: { searchParams: PageProps<"/stories/most-v
             </div>
           ))}
         </div>
+        {now?.p50 != null && (
+          <p className="mt-3 max-w-3xl text-xs text-dim">
+            These are 1 July snapshots, before the contract and seller terms Mercato&apos;s live values
+            now include (we only know players&apos; current contracts, not past ones). Today&apos;s live
+            number one is{" "}
+            <Link href={`/players/${now.id}`} className="text-text hover:text-accent">{now.name}</Link>
+            {now.club ? ` (${now.club})` : ""} at {eur(now.p50)}.
+          </p>
+        )}
       </Section>
 
       <Section title="The top ten, year by year"
