@@ -14,7 +14,7 @@ import { asView, getMatchLog, getMatchSeasons, getPlayer, getPlayerRumours, getS
 import { TransferTalk } from "@/components/transfers";
 import { RatingParts, ValueBreakdown } from "@/components/value-explainer";
 import { MatchCentre } from "@/components/match-centre";
-import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate, withView } from "@/lib/format";
+import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate, slug, withView } from "@/lib/format";
 
 // the most valuable players are built ahead; everyone else on first visit, then cached
 export async function generateMetadata(props: PageProps<"/players/[id]">): Promise<Metadata> {
@@ -92,6 +92,10 @@ async function PlayerView({ params, searchParams }:
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link prefetch={false} href={`/twins?player=${p.id}`} className="chip">Find his twin</Link>
                 <Link prefetch={false} href={withView(`/compare?a=${p.id}`, view)} className="chip">Compare</Link>
+                <a href={`/players/${p.id}/card${view === "performance" ? "?view=performance" : ""}`}
+                  download={`mercato-${slug(p.name)}.png`} className="chip">
+                  Download image
+                </a>
               </div>
             </div>
           </div>

@@ -53,3 +53,9 @@ export function withView(href: string, view: string | undefined): string {
   const [path, hash] = href.split("#");
   return `${path}${path.includes("?") ? "&" : "?"}value=performance${hash ? `#${hash}` : ""}`;
 }
+
+/** A name as a file-name-safe slug. */
+export function slug(name: string): string {
+  return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}

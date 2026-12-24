@@ -8,7 +8,7 @@ import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { AsOf } from "@/components/as-of";
 import { Crest } from "@/components/media";
 import { getClub, getSquad } from "@/lib/data";
-import { eur, gap, LEAGUE, LINE_OF, LINES } from "@/lib/format";
+import { eur, gap, LEAGUE, LINE_OF, LINES, slug } from "@/lib/format";
 
 export async function generateMetadata(props: PageProps<"/clubs/[id]">): Promise<Metadata> {
   const { id } = await props.params;
@@ -49,6 +49,10 @@ async function ClubView({ params }: { params: Promise<{ id: string }> }) {
           <div className="min-w-0 flex-1">
             <p className="label">{club.league ? LEAGUE[club.league] ?? club.league : "Club"}</p>
             <h1 className="display mt-1 text-5xl sm:text-6xl">{club.name}</h1>
+            <a href={`/clubs/${club.id}/card`} className="chip mt-3 inline-block"
+              download={`mercato-${slug(club.name)}.png`}>
+              Download image
+            </a>
           </div>
           <div className="grid grid-cols-3 gap-6 text-right sm:text-left">
             <div>
