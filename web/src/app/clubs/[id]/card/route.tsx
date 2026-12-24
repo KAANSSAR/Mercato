@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- next/og draws plain <img>, not next/image */
 import { getClub, getSquad } from "@/lib/data";
-import { eur, gap, LEAGUE, POSITION } from "@/lib/format";
+import { eur, gap, LEAGUE, LINE_OF, POSITION } from "@/lib/format";
 import { C, inline } from "@/og/card";
 import { Initials, Kicker, portrait, Stat } from "@/og/portrait";
 
@@ -15,6 +15,10 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const top = squad.filter((p) => p.p50 != null).slice(0, 7);
   const [crest, ...photos] = await Promise.all([inline(club.logo), ...top.map((p) => inline(p.photo))]);
   const max = Math.max(...top.map((p) => p.p50 ?? 0), 1);
+  const ages = squad.filter((p) => p.age != null).map((p) => p.age!);
+  const avgAge = ages.length ? ages.reduce((a, b) => a + b, 0) / ages.length : null;
+  const above = squad.filter((p) => p.p50 != null && p.tm != null && p.p50 > p.tm).length;
+  const byLine = (l: string) => squad.filter((p) => p.group && LINE_OF[p.group] === l).reduce((s, p) => s + (p.p50 ?? 0), 0);
   const nameSize = club.name.length > 20 ? 68 : club.name.length > 13 ? 84 : 100;
 
   return portrait(club.colours, (
@@ -28,7 +32,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         </div>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", marginTop: 44 }}>
+      <div style={{ display: "flex", flexDirection: "column", marginTop: 34 }}>
         <Kicker>Squad value, by Mercato</Kicker>
         <div style={{ display: "flex", fontFamily: "Anybody", fontSize: 124, lineHeight: 1, color: C.accent,
                       letterSpacing: -2, marginTop: 6 }}>{eur(total)}</div>
@@ -41,11 +45,28 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         <Stat label="WORLD RANK" value={club.gfrRank ? `#${club.gfrRank}` : "–"} />
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", marginTop: 38, padding: "24px 30px",
+      <div style={{ display: "flex", marginTop: 16, padding: "16px 8px", borderRadius: 18,
+                    background: "rgba(22,29,25,0.85)", border: `1.5px solid ${C.line}` }}>
+        {[
+          ["PLAYERS", `${squad.length}`],
+          ["AVG AGE", avgAge != null ? avgAge.toFixed(1) : "–"],
+          ["ABOVE TM", `${above}`],
+          ["ATTACK", eur(byLine("ATT"))],
+          ["MIDFIELD", eur(byLine("MID"))],
+          ["DEFENCE", eur(byLine("DEF") + byLine("GK"))],
+        ].map(([k, v]) => (
+          <div key={k} style={{ display: "flex", flexDirection: "column", flexGrow: 1, flexBasis: 0, padding: "0 14px" }}>
+            <div style={{ display: "flex", fontFamily: "Mono", fontSize: 13, color: C.dim, letterSpacing: 1.5 }}>{k}</div>
+            <div style={{ display: "flex", fontSize: 24, fontWeight: 600, marginTop: 4 }}>{v}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", marginTop: 16, padding: "22px 30px",
                     borderRadius: 22, background: "rgba(22,29,25,0.85)", border: `1.5px solid ${C.line}` }}>
         <Kicker>Most valuable players</Kicker>
         {top.map((p, i) => (
-          <div key={p.id} style={{ display: "flex", alignItems: "center", marginTop: 16 }}>
+          <div key={p.id} style={{ display: "flex", alignItems: "center", marginTop: 10 }}>
             <div style={{ display: "flex", width: 56, height: 56, borderRadius: 9999, overflow: "hidden", flexShrink: 0,
                           background: C.panel, alignItems: "center", justifyContent: "center",
                           border: `1.5px solid ${C.line}` }}>
