@@ -178,7 +178,12 @@ async function Body() {
           then lined it up with every fee of €1m or more paid for that player in the next twelve
           months. Only regulars with a confident value count. Older refits miss more, defenders
           and keepers especially, so every fee is judged against both Mercato and Transfermarkt:
-          a deal only looks dear when it beat both. Fees are Transfermarkt&apos;s reported
+          a deal only looks dear when it beat both. Only players who were regulars in the top five
+          leagues before the move count, so signings from elsewhere (Antony from Ajax, say) are
+          left out, which is why some big spenders look tamer here than in other studies. The
+          historical values also don&apos;t know each player&apos;s contract at the time, so part of a
+          premium can be the price of buying out a long deal, and release clauses and deadline-day
+          panic aren&apos;t modelled at all. Fees are Transfermarkt&apos;s reported
           figures, including add-ons where they were reported, so a deal with big add-ons can look
           dearer than it was. Paying over the value isn&apos;t always a mistake: a club can need a
           player more than the market average does.

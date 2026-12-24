@@ -918,7 +918,7 @@ export type Overpay = { clubs: ClubSpend[]; hindsight: ClubHindsight[]; over: De
                         deals: number };
 
 // a buying club needs this many fees for its median to mean anything
-export const OVERPAY_MIN_DEALS = 6;
+export const OVERPAY_MIN_DEALS = 10;
 // single deals need a real fee to be a story
 export const OVERPAY_MIN_FEE = 20_000_000;
 
