@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Loader } from "@/components/logo";
 import { Crest } from "@/components/media";
 import { Bar, Empty, Section, StoryHead } from "@/components/stories";
-import { type ClubHindsight, type ClubSpend, type Deal, getOverpay, OVERPAY_MIN_DEALS, OVERPAY_MIN_FEE } from "@/lib/data";
+import { type ClubHindsight, type ClubSpend, type Deal, getOverpay, OVERPAY_MIN_DEALS, OVERPAY_MIN_FEE, type Split, SPLIT_MIN_DEALS } from "@/lib/data";
 import { eur } from "@/lib/format";
 import { pct, story } from "@/lib/stories";
 
@@ -98,6 +98,68 @@ function KeptRows({ clubs }: { clubs: ClubHindsight[] }) {
   );
 }
 
+/** Headline fees against the guaranteed part, on deals whose make-up a filing or report gave. */
+function Guaranteed({ split }: { split: Split }) {
+  if (split.deals < 20) {
+    return split.deals > 0 ? (
+      <p className="text-sm text-muted">
+        Collecting: {split.deals} fees so far have a known split between the fixed part and add-ons.
+        This section fills in as more are found each day.
+      </p>
+    ) : null;
+  }
+  const share = split.fixed + split.addons > 0 ? split.addons / (split.fixed + split.addons) : 0;
+  const max = Math.max(...split.clubs.flatMap((c) => [Math.abs(c.headlinePremium), Math.abs(c.effectivePremium)]), 0.01);
+  return (
+    <>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="card p-5">
+          <p className="label">Fees with a known split</p>
+          <p className="num mt-2 text-3xl">{split.deals.toLocaleString("en")}</p>
+          <p className="mt-1 text-xs text-muted">{split.official} from club filings or statements</p>
+        </div>
+        <div className="card p-5">
+          <p className="label">Add-ons</p>
+          <p className="num mt-2 text-3xl">{Math.round(share * 100)}%</p>
+          <p className="mt-1 text-xs text-muted">of the most these deals could cost</p>
+        </div>
+        <div className="card p-5">
+          <p className="label">Typical premium</p>
+          <p className="num mt-2 text-3xl">
+            <span style={{ color: colour(split.headlinePremium ?? 0) }}>{pct(split.headlinePremium ?? 0)}</span>
+            <span className="text-dim"> → </span>
+            <span style={{ color: colour(split.effectivePremium ?? 0) }}>{pct(split.effectivePremium ?? 0)}</span>
+          </p>
+          <p className="mt-1 text-xs text-muted">headline fee, then the guaranteed part</p>
+        </div>
+      </div>
+      {split.clubs.length > 0 && (
+        <div className="card mt-4 divide-y divide-line">
+          <div className="label hidden grid-cols-[1.5rem_1fr_9rem_4.5rem_4.5rem] gap-3 px-4 py-2 text-right sm:grid">
+            <span /><span className="text-left">Club</span><span /><span>Headline</span><span>Guaranteed</span>
+          </div>
+          {split.clubs.map((c) => (
+            <div key={c.club} className="grid grid-cols-[1.5rem_1fr_auto_auto] items-center gap-3 px-4 py-2.5 sm:grid-cols-[1.5rem_1fr_9rem_4.5rem_4.5rem]">
+              <Crest src={c.logo} name={c.club} size={22} />
+              <span className="min-w-0">
+                {c.clubId ? <Link href={`/clubs/${c.clubId}`} className="font-medium hover:text-accent">{c.club}</Link>
+                  : <span className="font-medium">{c.club}</span>}
+                <span className="block text-xs text-muted">{c.deals} fees with a known split</span>
+              </span>
+              <span className="hidden flex-col gap-1 sm:flex">
+                <Bar value={c.headlinePremium} max={max} colour={colour(c.headlinePremium)} both />
+                <Bar value={c.effectivePremium} max={max} colour={colour(c.effectivePremium)} both />
+              </span>
+              <span className="num text-right text-muted">{pct(c.headlinePremium)}</span>
+              <span className="num text-right" style={{ color: colour(c.effectivePremium) }}>{pct(c.effectivePremium)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 async function Body() {
   const o = await getOverpay();
   if (!o.deals) return <Empty />;
@@ -140,6 +202,16 @@ async function Body() {
         note="The best at buying below value. A low number can mean good scouting, a strong hand in talks, or buying from clubs that had to sell.">
         <ClubRows clubs={under} max={max} />
       </Section>}
+
+      {o.split.deals > 0 && (
+        <Section title="Headline or guaranteed?"
+          note={<>A headline fee is usually the most a deal could cost. Where a club&apos;s stock-market
+            filing, a club statement or a named reporter gave the split, this compares the headline
+            with the guaranteed part: the fixed fee plus half the add-ons, in today&apos;s money when
+            it&apos;s paid over several years. Clubs with at least {SPLIT_MIN_DEALS} such fees.</>}>
+          <Guaranteed split={o.split} />
+        </Section>
+      )}
 
       <Section title="Did it work out?"
         note="A year after the move, what was the typical signing worth, as a share of his fee? Over 100% means the club got more than it paid for. The value is the middle of Mercato's and Transfermarkt's the next summer, so it rewards signings that played well and kept their price.">

@@ -160,9 +160,13 @@ class Gemini:
     def ask(self, batch: list[dict]) -> list[dict]:
         text = PROMPT + "\n".join(
             f"[{i}] ({b['outlet']}) {b['title']}. {b['summary']}" for i, b in enumerate(batch))
+        return self.json(text, SCHEMA) or []
+
+    def json(self, text: str, schema: dict):
+        """One request: the prompt in, JSON matching the schema out (None if it never came)."""
         body = {"contents": [{"parts": [{"text": text}]}],
                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json",
-                                     "responseSchema": SCHEMA}}
+                                     "responseSchema": schema}}
         r = None
         for attempt in range(4):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
@@ -185,7 +189,7 @@ class Gemini:
             return json.loads("".join(p.get("text", "") for p in parts))
         if r is not None:
             r.raise_for_status()
-        return []
+        return None
 
 
 # ---------------------------------------------------------------- matching

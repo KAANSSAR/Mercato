@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Crest, PlayerPhoto } from "@/components/media";
-import type { Move, Probability, Rumour } from "@/lib/data";
+import type { DealTerms, Move, Probability, Rumour } from "@/lib/data";
 import { eur, POSITION, shortDate } from "@/lib/format";
 
 const CHANCE: Record<Probability, string> = {
@@ -129,6 +129,29 @@ export function RumourTable({ rumours }: { rumours: Rumour[] }) {
   );
 }
 
+const SOURCE: Record<string, string> = {
+  filing: "stock market filing", club: "club statement", reporter: "reported", news: "reported",
+  transfermarkt: "Transfermarkt",
+};
+
+/** The fee's make-up: fixed part, add-ons, payment years and sell-on, and where it's from. */
+export function FeeSplit({ t }: { t: DealTerms }) {
+  const bits = [
+    `${eur(t.fixed)} fixed` + (t.addons ? ` + ${eur(t.addons)}${t.addonsKind === "difficult" ? " hard" : ""} add-ons` : ""),
+    t.years && t.years > 1 ? `over ${Math.round(t.years)} yrs` : null,
+    t.sellOn ? `${Math.round(t.sellOn)}% sell-on` : null,
+  ].filter(Boolean);
+  const from = t.sourceKind === "reporter" && t.sourceName ? t.sourceName : SOURCE[t.sourceKind] ?? "reported";
+  return (
+    <span className="block text-xs text-muted">
+      {bits.join(", ")}
+      <span className="block text-dim">
+        {t.url ? <a href={t.url} target="_blank" rel="noreferrer" className="hover:text-text">{from} ↗</a> : from}
+      </span>
+    </span>
+  );
+}
+
 export function MoveTable({ moves }: { moves: Move[] }) {
   if (!moves.length) {
     return <p className="py-6 text-sm text-muted">No moves yet. They show up as soon as a club&apos;s squad list changes, so the January window will fill this.</p>;
@@ -159,7 +182,7 @@ export function MoveTable({ moves }: { moves: Move[] }) {
               </td>
               <td className="num py-2.5 pr-3 text-right">
                 <span className="block text-text">{m.fee ? eur(m.fee) : "Undisclosed"}</span>
-                <FeeVsValue fee={m.fee} value={m.value} />
+                {m.terms ? <FeeSplit t={m.terms} /> : <FeeVsValue fee={m.fee} value={m.value} />}
               </td>
               <td className="num py-2.5 pr-3 text-right text-muted">{eur(m.value)}</td>
               <td className="num py-2.5 pr-3 text-right text-muted">{eur(m.tm)}</td>

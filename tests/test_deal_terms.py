@@ -1,0 +1,60 @@
+from datetime import date
+
+from mercato.jobs import deal_terms as dt
+
+DEAL = {"key": "tm:1:2022-06-14", "tm_id": 1, "name": "Darwin Núñez", "from_club": "SL Benfica",
+        "to_club": "Liverpool FC", "date": date(2022, 6, 14), "headline_eur": 85e6}
+ITEMS = [{"url": "https://record.pt/a", "title": "t", "summary": "s", "outlet": "Record"},
+         {"url": "https://x.com/b", "title": "t", "summary": "s", "outlet": "X"}]
+
+
+def test_queries_add_the_filing_search_for_listed_clubs():
+    q = dt.queries(DEAL)
+    assert q[0] == '"Darwin Núñez" Liverpool fee add-ons'
+    assert '"Darwin Núñez" CMVM' in q
+    assert not any("Juventus" in x for x in q)
+
+
+def test_short_club_and_bing_links():
+    assert dt.short_club("Chelsea Football Club") == "Chelsea"
+    assert dt.short_club("Liverpool FC") == "Liverpool"
+    assert dt.real_url("https://www.bing.com/news/apiclick.aspx?ref=x&url=https%3a%2f%2fa.com%2fn&c=1") == "https://a.com/n"
+
+
+def test_parse_news_skips_blocked_sites():
+    xml = """<rss><channel>
+      <item><title>Núñez joins for €75m plus €25m</title><link>https://a.com/1</link><description>d</description></item>
+      <item><title>BBC story</title><link>https://www.bbc.co.uk/sport/1</link></item>
+    </channel></rss>"""
+    got = dt.parse_news(xml)
+    assert [g["url"] for g in got] == ["https://a.com/1"]
+
+
+def test_fee_sentences_keep_only_the_fee():
+    page = ("<p>Núñez scored twice on Sunday.</p><script>var x = '€1m';</script>"
+            "<p>Liverpool will pay €75m up front for Núñez, with €25m in add-ons.</p>")
+    got = dt.fee_sentences(page, "Núñez")
+    assert "€75m" in got and "scored" not in got and "var x" not in got
+
+
+def test_to_row_splits_and_ranks():
+    a = {"found": True, "fixed_m": 75, "addons_m": 25, "addons_kind": "difficult", "instalment_years": None,
+         "sell_on_pct": None, "currency": "EUR", "source_kind": "filing", "source_name": "Benfica CMVM",
+         "evidence": [0]}
+    row = dt.to_row(DEAL, a, ITEMS)
+    assert row["found"] and row["fixed_eur"] == 75e6 and row["addons_eur"] == 25e6
+    assert row["source_rank"] == 1 and row["url"] == "https://record.pt/a"
+    assert row["effective_eur"] == 87.5e6
+
+
+def test_to_row_rejects_a_split_that_does_not_fit_the_fee():
+    a = {"found": True, "fixed_m": 30, "addons_m": None, "currency": "EUR", "source_kind": "news", "evidence": []}
+    assert not dt.to_row(DEAL, a, ITEMS)["found"]
+    assert not dt.to_row(DEAL, {"found": False, "source_kind": "news", "evidence": []}, ITEMS)["found"]
+
+
+def test_effective_discounts_instalments():
+    assert dt.effective(100e6, None, None) == 100e6
+    four = dt.effective(100e6, None, 4)
+    assert 90e6 < four < 93e6
+    assert dt.effective(100e6, 20e6, None) == 110e6

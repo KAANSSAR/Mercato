@@ -823,7 +823,19 @@ export async function getPlayerRumours(id: number): Promise<Rumour[]> {
 export type Move = {
   playerId: number; player: string; photo: string | null; group: string | null; age: number | null;
   from: Side; to: Side; date: string | null; fee: number | null; value: number | null;
-  tm: number | null; source: "squads" | "reported";
+  tm: number | null; source: "squads" | "reported"; terms: DealTerms | null;
+};
+
+/** How a fee is made up, from club filings or reports (jobs/deal_terms.py). */
+export type DealTerms = {
+  fixed: number; addons: number | null; addonsKind: string | null; years: number | null;
+  sellOn: number | null; effective: number | null; sourceKind: string; sourceName: string | null;
+  url: string | null;
+};
+const dealTerms = (x: postgres.Row): DealTerms | null => x.dt_fixed == null ? null : {
+  fixed: Number(x.dt_fixed), addons: num(x.dt_addons), addonsKind: x.dt_addons_kind ?? null,
+  years: num(x.dt_years), sellOn: num(x.dt_sell_on), effective: num(x.dt_effective),
+  sourceKind: String(x.dt_source_kind), sourceName: x.dt_source_name ?? null, url: x.dt_url ?? null,
 };
 
 /** Done deals: moves the daily squad lists show, with the fee if the news reported one,
@@ -847,13 +859,19 @@ export async function getMoves(league: string | null, limit = 100): Promise<Move
     )
     select m.*, p.name, p.photo_url, p.position_group, date_part('year', age(p.birth_date))::int as age,
            fc.name as from_name, fc.logo_url as from_logo, tc.name as to_name, tc.logo_url as to_logo,
-           v.p50_eur, t.value_eur as tm_value
+           v.p50_eur, t.value_eur as tm_value,
+           d.fixed_eur as dt_fixed, d.addons_eur as dt_addons, d.addons_kind as dt_addons_kind,
+           d.instalment_years as dt_years, d.sell_on_pct as dt_sell_on, d.effective_eur as dt_effective,
+           d.source_kind as dt_source_kind, d.source_name as dt_source_name, d.url as dt_url
     from m join players p on p.mercato_id = m.mercato_id
     left join clubs fc on fc.id = m.from_club_id
     left join clubs tc on tc.id = m.to_club_id
     left join valuations v on v.mercato_id = m.mercato_id and v.model_run_id = ${RUN(db, "transfer")}
     left join lateral (select value_eur from tm_values tv where tv.mercato_id = m.mercato_id
                        order by as_of desc limit 1) t on true
+    left join lateral (select * from deal_terms dt where dt.found and dt.mercato_id = m.mercato_id
+                         and abs(dt.deal_date - m.date) <= 120
+                       order by dt.source_rank, abs(dt.deal_date - m.date) limit 1) d on true
     ${league ? db`where fc.tm_competition = ${league} or tc.tm_competition = ${league}` : db``}
     order by m.date desc, m.fee_eur desc nulls last
     limit ${limit}`);
@@ -862,8 +880,9 @@ export async function getMoves(league: string | null, limit = 100): Promise<Move
     group: x.position_group ?? null, age: num(x.age),
     from: { id: num(x.from_club_id), name: x.from_name ?? null, logo: x.from_logo ?? null },
     to: { id: num(x.to_club_id), name: x.to_name ?? null, logo: x.to_logo ?? null },
-    date: iso(x.date), fee: num(x.fee_eur), value: num(x.p50_eur), tm: num(x.tm_value),
-    source: x.source as "squads" | "reported",
+    date: iso(x.date), value: num(x.p50_eur), tm: num(x.tm_value),
+    source: x.source as "squads" | "reported", terms: dealTerms(x),
+    fee: num(x.fee_eur) ?? (x.dt_fixed == null ? null : Number(x.dt_fixed) + Number(x.dt_addons ?? 0)),
   }));
 }
 
@@ -915,7 +934,16 @@ export type Deal = {
 };
 export type Overpay = { clubs: ClubSpend[]; hindsight: ClubHindsight[]; over: Deal[];
                         under: Deal[]; byYear: { year: number; deals: number; premium: number }[];
-                        deals: number };
+                        deals: number; split: Split };
+/** Fees whose make-up we know: the headline against the guaranteed part (deal_terms). */
+export type Split = {
+  deals: number; official: number; headline: number; fixed: number; addons: number;
+  headlinePremium: number | null; effectivePremium: number | null;
+  clubs: { club: string; clubId: number | null; logo: string | null; deals: number;
+           headlinePremium: number; effectivePremium: number }[];
+};
+// a club needs this many fees with a known make-up to be compared
+export const SPLIT_MIN_DEALS = 5;
 
 // a buying club needs this many fees for its median to mean anything
 export const OVERPAY_MIN_DEALS = 10;
@@ -964,6 +992,7 @@ export async function getOverpay(): Promise<Overpay> {
                (order by fee_eur / sqrt(value_eur * coalesce(tm_value_eur, value_eur))) - 1 as premium
       from fee_history where regular and not low_confidence group by as_of order by as_of`),
   ]);
+  const split = await getSplit();
   const club = (x: postgres.Row) => ({
     club: String(x.to_club_name), clubId: num(x.club_id), logo: x.logo_url ?? null,
     deals: Number(x.deals),
@@ -976,6 +1005,44 @@ export async function getOverpay(): Promise<Overpay> {
     byYear: years.map((x) => ({ year: Number(iso(x.as_of)!.slice(0, 4)), deals: Number(x.deals),
                                 premium: Number(x.premium) })),
     deals: years.reduce((s, x) => s + Number(x.deals), 0),
+    split,
+  };
+}
+
+async function getSplit(): Promise<Split> {
+  const base = (db: postgres.Sql) => db`
+    select f.*, d.fixed_eur, coalesce(d.addons_eur, 0) as addons_eur, d.effective_eur, d.source_rank,
+           sqrt(f.value_eur * coalesce(f.tm_value_eur, f.value_eur)) as fair
+    from fee_history f
+    join deal_terms d on d.deal_key = 'tm:' || f.tm_player_id || ':' || f.transfer_date and d.found
+    where f.regular and not f.low_confidence`;
+  const [[t], clubs] = await Promise.all([
+    rows((db) => db`
+      with s as (${base(db)})
+      select count(*) as deals, count(*) filter (where source_rank <= 2) as official,
+             sum(fee_eur) as headline, sum(fixed_eur) as fixed, sum(addons_eur) as addons,
+             percentile_cont(0.5) within group (order by fee_eur / fair) - 1 as hp,
+             percentile_cont(0.5) within group (order by effective_eur / fair) - 1 as ep
+      from s`),
+    rows((db) => db`
+      with s as (${base(db)})
+      select s.to_club_name, c.id as club_id, c.logo_url, count(*) as deals,
+             percentile_cont(0.5) within group (order by fee_eur / fair) - 1 as hp,
+             percentile_cont(0.5) within group (order by effective_eur / fair) - 1 as ep
+      from s left join clubs c on c.tm_club_id = s.to_tm_club_id
+      where s.to_club_name is not null
+      group by s.to_tm_club_id, s.to_club_name, c.id, c.logo_url
+      having count(*) >= ${SPLIT_MIN_DEALS}
+      order by hp desc`),
+  ]);
+  return {
+    deals: Number(t?.deals ?? 0), official: Number(t?.official ?? 0), headline: Number(t?.headline ?? 0),
+    fixed: Number(t?.fixed ?? 0), addons: Number(t?.addons ?? 0),
+    headlinePremium: num(t?.hp), effectivePremium: num(t?.ep),
+    clubs: clubs.map((x) => ({
+      club: String(x.to_club_name), clubId: num(x.club_id), logo: x.logo_url ?? null,
+      deals: Number(x.deals), headlinePremium: Number(x.hp), effectivePremium: Number(x.ep),
+    })),
   };
 }
 

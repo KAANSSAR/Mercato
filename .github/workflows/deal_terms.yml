@@ -1,0 +1,26 @@
+name: deal terms
+
+# Daily: how the next deals' fees are made up (fixed, add-ons, payment years, sell-on), from
+# club filings and transfer reports read by Gemini (jobs/deal_terms.py). Sixty deals a run, so
+# the back catalogue fills in over a few weeks and new moves are picked up within a day.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      deals:
+        description: "Deals to look up this run"
+        default: "60"
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync
+      - run: uv run python -m mercato.jobs.deal_terms -n "${{ github.event.inputs.deals || '60' }}"
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
