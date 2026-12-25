@@ -250,6 +250,82 @@ def load(data_dir: Path = DATA_DIR) -> dict:
         return dict(stats)
 
 
+LOAN_DAYS = 400  # a free move there and back within this long is a loan and its end
+
+
+def move_kinds(t: pd.DataFrame) -> list[str | None]:
+    """transfer, loan, end_of_loan or free for each move, from fees alone: the dataset gives
+    zero for both free moves and loans, so a zero-fee move followed by one back (or a paid
+    one onwards from the same club, a loan made permanent) within LOAN_DAYS is a loan.
+    Rows must be one player's moves; returns kinds in the same order."""
+    t = t.reset_index(drop=True)
+    fee = pd.to_numeric(t["transfer_fee"], errors="coerce")
+    when = pd.to_datetime(t["transfer_date"])
+    kinds: list[str | None] = [None] * len(t)
+    order = sorted(range(len(t)), key=lambda i: when[i])
+    for k, i in enumerate(order):
+        if kinds[i] is not None:
+            continue
+        if pd.notna(fee[i]) and fee[i] > 0:
+            kinds[i] = "transfer"
+            continue
+        if pd.isna(fee[i]):
+            continue  # undisclosed
+        kinds[i] = "free"
+        for j in order[k + 1:]:
+            if (when[j] - when[i]).days > LOAN_DAYS:
+                break
+            if t.at[j, "from_club_id"] != t.at[i, "to_club_id"]:
+                continue
+            kinds[i] = "loan"
+            if t.at[j, "to_club_id"] == t.at[i, "from_club_id"] and not (pd.notna(fee[j]) and fee[j] > 0):
+                kinds[j] = "end_of_loan"
+            break
+    return kinds
+
+
+def load_transfers(data_dir: Path = DATA_DIR) -> dict:
+    """Every move of the players we track, with its kind and market value at the time, for
+    the transfer history on player pages. Run monthly with the model (the dataset updates
+    weekly); adds clubs it hasn't seen."""
+    from mercato.db import connect, job_run, upsert
+
+    transfers = read("transfers", data_dir)
+    with connect() as conn, job_run(conn, "tm_transfers_load") as stats:
+        with conn.cursor() as cur:
+            cur.execute("select tm_player_id, mercato_id from id_map where tm_player_id is not null")
+            pid_map = dict(cur.fetchall())
+        tr = transfers[transfers["player_id"].isin(pid_map)].copy()
+        names = {**dict(zip(tr["from_club_id"], tr["from_club_name"])),
+                 **dict(zip(tr["to_club_id"], tr["to_club_name"]))}
+        club_rows = [{"tm_club_id": int(c), "name": str(n)} for c, n in names.items()
+                     if pd.notna(c) and pd.notna(n)]
+        stats["rows_written"] += upsert(conn, "clubs", club_rows, ["tm_club_id"])
+        with conn.cursor() as cur:
+            cur.execute("select tm_club_id, id from clubs where tm_club_id is not null")
+            club_map = dict(cur.fetchall())
+        t_rows = []
+        for _, g in tr.groupby("player_id"):
+            g = g.reset_index(drop=True)
+            for r, kind in zip(g.itertuples(index=False), move_kinds(g)):
+                fee = pd.to_numeric(r.transfer_fee, errors="coerce")
+                mv = pd.to_numeric(getattr(r, "market_value_in_eur", None), errors="coerce")
+                t_rows.append({
+                    "mercato_id": pid_map[int(r.player_id)],
+                    "transfer_date": _d(r.transfer_date),
+                    "from_club_id": club_map.get(r.from_club_id),
+                    "to_club_id": club_map.get(r.to_club_id),
+                    "fee_eur": float(fee) if pd.notna(fee) and fee > 0 else None,
+                    "kind": kind,
+                    "value_eur": float(mv) if pd.notna(mv) and mv > 0 else None,
+                    "source": "tm_datasets",
+                    "source_key": f"tm:{r.player_id}:{r.transfer_date}:{r.from_club_id}:{r.to_club_id}",
+                })
+        stats["rows_written"] += upsert(conn, "transfers", t_rows, ["source_key"],
+                                        update=["fee_eur", "kind", "value_eur", "from_club_id", "to_club_id"])
+        return dict(stats)
+
+
 def _s(x):
     return x if isinstance(x, str) else None
 
@@ -269,5 +345,7 @@ if __name__ == "__main__":
             print(f"{k}: {val}")
     elif cmd == "load":
         print(load())
+    elif cmd == "transfers":
+        print(load_transfers())
     else:
-        sys.exit("usage: tm_datasets [report|load]")
+        sys.exit("usage: tm_datasets [report|load|transfers]")

@@ -10,8 +10,9 @@ import { ColourLayer, KitStripe } from "@/components/colour-layer";
 import { Gap } from "@/components/lists";
 import { Crest, Flag, PlayerPhoto } from "@/components/media";
 import { chartColour } from "@/lib/colour";
-import { asView, getMatchLog, getMatchSeasons, getPlayer, getPlayerRumours, getShots, getTmHistory, type View } from "@/lib/data";
+import { asView, getMatchLog, getMatchSeasons, getPlayer, getPlayerRumours, getShots, getTmHistory, getTransferHistory, type View } from "@/lib/data";
 import { TransferTalk } from "@/components/transfers";
+import { TransferHistory } from "@/components/transfer-history";
 import { RatingParts, ValueBreakdown } from "@/components/value-explainer";
 import { MatchCentre } from "@/components/match-centre";
 import { CURRENT_SEASON, eur, LEAGUE, POSITION, shortDate, slug, withView } from "@/lib/format";
@@ -228,6 +229,11 @@ async function PlayerView({ params, searchParams }:
           </section>
         )}
 
+        {/* transfer history */}
+        <Suspense fallback={<div className="card mt-6 h-40 animate-pulse" />}>
+          <History id={pid} />
+        </Suspense>
+
         {/* value over time */}
         <section className="card mt-6 p-6">
           <p className="label">Value over time</p>
@@ -253,6 +259,21 @@ const VIEW_LABEL: Record<View, string> = { transfer: "Transfer value", performan
 
 /** Transfer value (what a club would likely pay) or performance value (how he plays
  *  alone). Links, so each is its own cached page. */
+async function History({ id }: { id: number }) {
+  return (
+    <section className="card mt-6 p-6">
+      <p className="label">Transfer history</p>
+      <h2 className="mt-1 text-xl font-semibold">Every move, and how the fee was made up</h2>
+      <div className="mt-4"><TransferHistory moves={await getTransferHistory(id)} /></div>
+      <p className="mt-3 text-xs text-dim">
+        Moves from Transfermarkt&apos;s open dataset and our daily squad lists; fee splits from club
+        filings and transfer reports where they were given. Mercato then is our value on the 1 July
+        before the move.
+      </p>
+    </section>
+  );
+}
+
 async function Talk({ id }: { id: number }) {
   return <TransferTalk rumours={await getPlayerRumours(id)} />;
 }

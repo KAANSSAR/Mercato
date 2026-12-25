@@ -26,6 +26,9 @@ jobs:
           find /tmp/tm -name '*.csv.gz' -exec gunzip -f {} +
           find /tmp/tm -name '*.csv' -exec mv -f {} data/tm/ \;
           ls -la data/tm
+      - run: uv run python -m mercato.sources.tm_datasets transfers
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - run: uv run python -m mercato.model.value
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

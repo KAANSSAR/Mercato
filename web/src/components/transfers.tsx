@@ -27,7 +27,7 @@ function FeeVsValue({ fee, value }: { fee: number | null; value: number | null }
   );
 }
 
-function Club({ side, fallback }: { side: { id: number | null; name: string | null; logo: string | null }; fallback: string }) {
+export function Club({ side, fallback }: { side: { id: number | null; name: string | null; logo: string | null }; fallback: string }) {
   if (!side.name) return <span className="text-dim">{fallback}</span>;
   const inner = (
     <span className="inline-flex min-w-0 items-center gap-1.5">

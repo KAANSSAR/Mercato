@@ -757,7 +757,7 @@ export async function getTwinPool(): Promise<TwinPool> {
 export type Probability = "Done" | "Imminent" | "High" | "Medium" | "Low";
 export const PROBABILITIES: Probability[] = ["Imminent", "High", "Medium", "Low"];
 
-type Side = { id: number | null; name: string | null; logo: string | null };
+export type Side = { id: number | null; name: string | null; logo: string | null };
 export type Rumour = {
   playerId: number | null; player: string; photo: string | null; group: string | null;
   age: number | null; from: Side; to: Side; kind: string; probability: Probability;
@@ -1071,5 +1071,55 @@ async function deals(where: (db: Frag) => postgres.PendingQuery<postgres.Row[]>,
     fee: Number(x.fee_eur), value: Number(x.value_eur), tm: num(x.tm_value_eur),
     premium: Number(x.premium), later: num(x.later),
     stayed: x.later == null ? null : Number(x.later_club) === Number(x.to_tm_club_id),
+  }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// A player's transfer history: every move in the Transfermarkt dataset, then recent moves the
+// squad lists caught, each with the split of the fee where a filing or report gave it.
+
+export type HistoryMove = {
+  date: string; kind: string | null; from: Side; to: Side; fee: number | null;
+  tmValue: number | null; mercatoThen: number | null; terms: DealTerms | null;
+};
+
+export async function getTransferHistory(id: number): Promise<HistoryMove[]> {
+  "use cache";
+  cacheLife("days");
+  const r = await rows((db) => db`
+    with im as (select tm_player_id from id_map where mercato_id = ${id} limit 1),
+    t as (
+      select transfer_date as date, kind, fee_eur, value_eur, from_club_id, to_club_id
+      from transfers where mercato_id = ${id}
+      union all
+      select cm.detected_on, 'transfer', null, null, cm.from_club_id, cm.to_club_id
+      from club_moves cm
+      where cm.mercato_id = ${id} and cm.detected_on >
+        coalesce((select max(transfer_date) from transfers where mercato_id = ${id}), '1900-01-01'::date) + 30
+    )
+    select t.*, fc.name as from_name, fc.logo_url as from_logo, tc.name as to_name, tc.logo_url as to_logo,
+           fc.current_top5 as from_top5, tc.current_top5 as to_top5, h.value_eur as mercato_then,
+           d.fixed_eur as dt_fixed, d.addons_eur as dt_addons, d.addons_kind as dt_addons_kind,
+           d.instalment_years as dt_years, d.sell_on_pct as dt_sell_on, d.effective_eur as dt_effective,
+           d.source_kind as dt_source_kind, d.source_name as dt_source_name, d.url as dt_url
+    from t
+    left join clubs fc on fc.id = t.from_club_id
+    left join clubs tc on tc.id = t.to_club_id
+    left join value_history h on h.tm_player_id = (select tm_player_id from im)
+      and h.as_of = make_date((extract(year from t.date) - case when extract(month from t.date) >= 7 then 0 else 1 end)::int, 7, 1)
+    left join lateral (
+      select * from deal_terms dt
+      where dt.found and (t.fee_eur is not null or t.kind = 'transfer')
+        and (dt.mercato_id = ${id} or dt.tm_player_id = (select tm_player_id from im))
+        and abs(dt.deal_date - t.date) <= 120
+      order by dt.source_rank, abs(dt.deal_date - t.date) limit 1) d on true
+    order by t.date desc`);
+  return r.map((x) => ({
+    date: iso(x.date)!, kind: x.kind ?? null,
+    // only clubs with a page of their own (the top five leagues) link
+    from: { id: x.from_top5 ? num(x.from_club_id) : null, name: x.from_name ?? null, logo: x.from_logo ?? null },
+    to: { id: x.to_top5 ? num(x.to_club_id) : null, name: x.to_name ?? null, logo: x.to_logo ?? null },
+    fee: num(x.fee_eur) ?? (x.dt_fixed == null ? null : Number(x.dt_fixed) + Number(x.dt_addons ?? 0)),
+    tmValue: num(x.value_eur), mercatoThen: num(x.mercato_then), terms: dealTerms(x),
   }));
 }
