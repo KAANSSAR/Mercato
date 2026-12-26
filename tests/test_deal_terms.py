@@ -65,3 +65,28 @@ def test_effective_discounts_instalments():
     four = dt.effective(100e6, None, 4)
     assert 90e6 < four < 93e6
     assert dt.effective(100e6, 20e6, None) == 110e6
+
+
+def test_gather_opens_fee_results_first_and_resolves_google(monkeypatch):
+    results = [
+        {"url": "https://news.google.com/rss/articles/A", "title": "Isak scores again", "summary": "", "outlet": "X"},
+        {"url": "https://news.google.com/rss/articles/B", "title": "Isak joins for £125m plus £5m add-ons",
+         "summary": "", "outlet": "Y"},
+    ]
+    monkeypatch.setattr(dt, "search", lambda client, q: results)
+    monkeypatch.setattr(dt, "ARTICLES", 1)
+
+    def fake_resolve(items):
+        for it in items:
+            it["url"] = it["url"].replace("https://news.google.com/rss/articles/", "https://site.com/")
+    monkeypatch.setattr(dt, "resolve_google", fake_resolve)
+
+    opened = []
+
+    class Client:
+        def get(self, url, **kw):
+            opened.append(url)
+            raise dt.httpx.ConnectError("offline")
+
+    items = dt.gather(Client(), {**DEAL, "name": "Alexander Isak"})
+    assert items[0]["title"].startswith("Isak joins") and opened == ["https://site.com/B"]

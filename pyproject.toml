@@ -15,6 +15,7 @@ dependencies = [
     "scipy>=1.17.1",
     "pillow>=13.0.0",
     "pycountry>=26.2.16",
+    "googlenewsdecoder>=0.2.2",
 ]
 
 [project.optional-dependencies]

@@ -56,6 +56,8 @@ PAUSE_S = 6.0
 MAX_ITEMS = 14        # search results sent to the AI per deal
 ARTICLES = 4          # articles opened per deal, for their sentences about the fee
 DISCOUNT = 0.06       # a year's interest, to put fees paid over several years in today's money
+BROWSER = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+           "Chrome/131.0 Safari/537.36")
 FEE_WORDS = re.compile(r"add-?ons?|bonus|bonuses|variable|instal|installment|sell-?on|"
                        r"guaranteed|fixed|upfront|up-front|potentially rising|could rise|"
                        r"€|£|\$|million|\bm\b|financial years|mais-valia|objetivos", re.IGNORECASE)
@@ -116,7 +118,7 @@ def short_club(name: str | None) -> str:
 def queries(deal: dict) -> list[str]:
     name, to = deal["name"], short_club(deal.get("to_club"))
     year = deal["date"].year
-    out = [f'"{name}" {to} fee add-ons', f'"{name}" {to} transfer fee {year}']
+    out = [f'"{name}" {to} fee add-ons', f'"{name}" "add-ons"', f'"{name}" {to} transfer fee {year}']
     clubs = f"{deal.get('from_club') or ''} {deal.get('to_club') or ''}"
     out += [q.format(name=name) for pat, q in LISTED if pat.search(clubs)]
     return out
@@ -175,6 +177,26 @@ def fee_sentences(page: str, surname: str, limit: int = 700) -> str:
     return " ".join(keep)[:limit]
 
 
+def resolve_google(items: list[dict]) -> None:
+    """Google News links hide the article behind news.google.com; swap in the real address
+    so the article itself can be read (and the site checked against SKIP_SITES)."""
+    google = [it for it in items if "news.google.com" in it["url"]]
+    if not google:
+        return
+    try:
+        from googlenewsdecoder import GoogleDecoder
+
+        with GoogleDecoder(timeout=10, user_agent=BROWSER) as dec:
+            got = dec.decode_google_news_urls([it["url"] for it in google])
+    except Exception:  # noqa: BLE001  the decoder is best effort: keep the links as they were
+        return
+    for it, r in zip(google, got):
+        if r.get("success") and r.get("decoded_url"):
+            it["url"] = r["decoded_url"]
+            if any(site in it["url"] for site in SKIP_SITES):
+                it["skip"] = True
+
+
 def gather(client: httpx.Client, deal: dict) -> list[dict]:
     seen, items = set(), []
     for q in queries(deal):
@@ -183,7 +205,12 @@ def gather(client: httpx.Client, deal: dict) -> list[dict]:
                 seen.add(it["url"])
                 items.append(it)
     surname = deal["name"].split()[-1]
-    items = [it for it in items if surname.lower() in (it["title"] + it["summary"]).lower()][:MAX_ITEMS]
+    items = [it for it in items if surname.lower() in (it["title"] + it["summary"]).lower()]
+    # results that talk about the fee first, so those are the articles opened
+    items.sort(key=lambda it: -len(FEE_WORDS.findall(it["title"] + " " + it["summary"])))
+    items = items[:MAX_ITEMS]
+    resolve_google(items[:ARTICLES])
+    items = [it for it in items if not it.get("skip")]
     for it in items[:ARTICLES]:
         try:
             r = client.get(it["url"], follow_redirects=True, timeout=10)
