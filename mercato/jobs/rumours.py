@@ -182,6 +182,10 @@ class Gemini:
                 self.model = FALLBACK_MODEL
                 continue
             if r.status_code in (429, 500, 503):
+                # overloaded: after the second try, switch to the fallback model, which is
+                # usually under less load
+                if attempt >= 1 and self.model != FALLBACK_MODEL:
+                    self.model = FALLBACK_MODEL
                 time.sleep(20 * (attempt + 1))
                 continue
             r.raise_for_status()

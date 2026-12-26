@@ -142,7 +142,7 @@ def search(client: httpx.Client, q: str) -> list[dict]:
              f"https://news.google.com/rss/search?q={quote_plus(q)}&hl=en-GB&gl=GB&ceid=GB:en"]
     for url in feeds:
         try:
-            r = client.get(url, follow_redirects=True, timeout=20)
+            r = client.get(url, follow_redirects=True, timeout=12)
             r.raise_for_status()
             items = parse_news(r.text)
         except (httpx.HTTPError, ET.ParseError):
@@ -178,7 +178,7 @@ def gather(client: httpx.Client, deal: dict) -> list[dict]:
     items = [it for it in items if surname.lower() in (it["title"] + it["summary"]).lower()][:MAX_ITEMS]
     for it in items[:ARTICLES]:
         try:
-            r = client.get(it["url"], follow_redirects=True, timeout=15)
+            r = client.get(it["url"], follow_redirects=True, timeout=10)
             if r.status_code == 200 and "html" in r.headers.get("content-type", ""):
                 it["detail"] = fee_sentences(r.text[:600_000], surname)
         except httpx.HTTPError:
@@ -294,9 +294,22 @@ def run(n: int = PER_RUN, dry: bool = False) -> dict:
     headers = {"User-Agent": "Mozilla/5.0 (compatible; MercatoBot/1.0; +https://mercato.kanishka-sarkar.com)"}
     with connect() as conn, conn.cursor() as cur, httpx.Client(headers=headers) as client:
         gemini = Gemini(settings.gemini_api_key, client)
+        failures = 0
         for deal in pending(cur, n):
+            t0 = time.monotonic()
             items = gather(client, deal)
-            answer = ask(gemini, deal, items) if items else None
+            try:
+                answer = ask(gemini, deal, items) if items else None
+                failures = 0
+            except httpx.HTTPError as e:
+                # the AI is down or over quota: skip this deal (it's tried again next run),
+                # and stop after a few in a row rather than burn the run
+                failures += 1
+                print(f"{deal['name']}: AI request failed ({e}), skipping", flush=True)
+                if failures >= 3:
+                    print("three AI failures in a row, stopping for now")
+                    break
+                continue
             row = to_row(deal, answer, items)
             stats["looked_up"] += 1
             if row["found"]:
@@ -307,7 +320,7 @@ def run(n: int = PER_RUN, dry: bool = False) -> dict:
                 + (f", {row['instalment_years']:.0f} yrs" if row["instalment_years"] else "")
                 + (f", {row['sell_on_pct']:.0f}% sell-on" if row["sell_on_pct"] else "")
                 + f" ({row['source_kind']}: {row['source_name']})" if row["found"] else
-                f"nothing ({len(items)} results)"), flush=True)
+                f"nothing ({len(items)} results)") + f"  [{time.monotonic() - t0:.0f}s]", flush=True)
             if not dry:
                 save(cur, row)
                 conn.commit()
