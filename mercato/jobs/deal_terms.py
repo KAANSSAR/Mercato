@@ -2,6 +2,7 @@
 
     uv run python -m mercato.jobs.deal_terms               # look up the next deals, save them
     uv run python -m mercato.jobs.deal_terms --dry -n 5    # look up five, print, save nothing
+    uv run python -m mercato.jobs.deal_terms --debug -n 3  # also print what it read and what the AI said
 
 The headline fee in the news is usually the most a deal could cost. Clubs and reporters often
 give the split ("€60m plus €15m in add-ons, paid over four years, 10% sell-on"). For each deal
@@ -295,7 +296,19 @@ def save(cur, row: dict) -> None:
                 [row[c] for c in COLS])
 
 
-def run(n: int = PER_RUN, dry: bool = False) -> dict:
+def show(deal: dict, items: list[dict], answer: dict | None) -> None:
+    """What a deal's lookup read and what the AI made of it, for checking the hit rate."""
+    print(f"  searches: {queries(deal)}")
+    for i, it in enumerate(items):
+        print(f"  [{i}] ({it['outlet']}) {it['title'][:140]}")
+        if it.get("summary"):
+            print(f"       summary: {it['summary'][:200]}")
+        if it.get("detail"):
+            print(f"       article: {it['detail'][:400]}")
+    print(f"  AI: {answer}", flush=True)
+
+
+def run(n: int = PER_RUN, dry: bool = False, debug: bool = False) -> dict:
     from mercato.db import connect
 
     if not settings.gemini_api_key:
@@ -320,6 +333,8 @@ def run(n: int = PER_RUN, dry: bool = False) -> dict:
                     print("three AI failures in a row, stopping for now")
                     break
                 continue
+            if debug:
+                show(deal, items, answer)
             row = to_row(deal, answer, items)
             stats["looked_up"] += 1
             if row["found"]:
@@ -344,8 +359,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-n", type=int, default=PER_RUN, help="deals to look up")
     ap.add_argument("--dry", action="store_true", help="print, save nothing")
+    ap.add_argument("--debug", action="store_true", help="print what was read and the AI's answer")
     a = ap.parse_args()
-    run(a.n, a.dry)
+    run(a.n, a.dry, a.debug)
 
 
 if __name__ == "__main__":
