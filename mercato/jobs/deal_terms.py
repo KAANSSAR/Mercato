@@ -28,6 +28,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs, quote_plus, urlparse
 
 import httpx
@@ -162,7 +163,7 @@ def search(client: httpx.Client, q: str) -> list[dict]:
     return []
 
 
-def fee_sentences(page: str, surname: str, limit: int = 700) -> str:
+def fee_sentences(page: str, surname: str, limit: int = 1000) -> str:
     """The sentences of an article that are about this player's fee, at most `limit` chars."""
     page = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", page)
     text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page)))
@@ -175,6 +176,19 @@ def fee_sentences(page: str, surname: str, limit: int = 700) -> str:
             if size > limit:
                 break
     return " ".join(keep)[:limit]
+
+
+def near(published: str | None, deal_date) -> bool:
+    """Was this written around the time of the deal? Stories from years later are usually about
+    the player's next move (Kolo Muani's 2023 PSG fee vs his 2026 Juventus one)."""
+    if not published:
+        return True
+    try:
+        when = parsedate_to_datetime(published).date()
+    except (TypeError, ValueError):
+        return True
+    d = deal_date.date() if hasattr(deal_date, "date") else deal_date
+    return -365 <= (when - d).days <= 365
 
 
 def resolve_google(items: list[dict]) -> None:
@@ -205,9 +219,15 @@ def gather(client: httpx.Client, deal: dict) -> list[dict]:
                 seen.add(it["url"])
                 items.append(it)
     surname = deal["name"].split()[-1]
-    items = [it for it in items if surname.lower() in (it["title"] + it["summary"]).lower()]
-    # results that talk about the fee first, so those are the articles opened
-    items.sort(key=lambda it: -len(FEE_WORDS.findall(it["title"] + " " + it["summary"])))
+    items = [it for it in items if surname.lower() in (it["title"] + it["summary"]).lower()
+             and near(it.get("published"), deal["date"])]
+    club = short_club(deal.get("to_club")).lower()
+
+    # results about this club's fee first, so those are the articles opened
+    def rank(it: dict) -> tuple:
+        text = it["title"] + " " + it["summary"]
+        return (bool(club) and club in text.lower(), len(FEE_WORDS.findall(text)))
+    items.sort(key=rank, reverse=True)
     items = items[:MAX_ITEMS]
     resolve_google(items[:ARTICLES])
     items = [it for it in items if not it.get("skip")]
@@ -228,7 +248,8 @@ def ask(gemini: Gemini, deal: dict, items: list[dict]) -> dict | None:
             f"To: {deal.get('to_club') or 'unknown'}\nDate: {deal['date']:%B %Y}\n")
     if deal.get("headline_eur"):
         head += f"Reported fee: about €{deal['headline_eur'] / 1e6:.0f}m\n"
-    lines = [f"[{i}] ({it['outlet']}) {it['title']}. {it['summary']} {it.get('detail', '')}".strip()
+    lines = [f"[{i}] ({it['outlet']}{', ' + it['published'][5:16] if it.get('published') else ''}) "
+             f"{it['title']}. {it['summary']} {it.get('detail', '')}".strip()
              for i, it in enumerate(items)]
     return gemini.json(PROMPT + "\n" + head + "\nResults:\n" + "\n".join(lines), SCHEMA)
 
@@ -251,7 +272,11 @@ def to_row(deal: dict, a: dict | None, items: list[dict]) -> dict:
     if not a or not a.get("found") or a.get("fixed_m") is None:
         return row
     # one headline number isn't a split, unless it's from the club or its filing
-    if not a.get("split_given") and a.get("source_kind") not in ("filing", "club"):
+    press = a.get("source_kind") not in ("filing", "club")
+    if press and not a.get("split_given"):
+        return row
+    # and from the press, a "split" has to actually name some add-ons
+    if press and not (a.get("addons_m") or 0) > 0:
         return row
     rate = TO_EUR.get((a.get("currency") or "EUR").upper(), 1.0) * 1e6
     fixed = float(a["fixed_m"]) * rate

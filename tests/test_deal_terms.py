@@ -90,3 +90,17 @@ def test_gather_opens_fee_results_first_and_resolves_google(monkeypatch):
 
     items = dt.gather(Client(), {**DEAL, "name": "Alexander Isak"})
     assert items[0]["title"].startswith("Isak joins") and opened == ["https://site.com/B"]
+
+
+def test_near_drops_stories_from_another_year():
+    d = date(2023, 9, 1)
+    assert dt.near("Fri, 01 Sep 2023 10:00:00 GMT", d)
+    assert not dt.near("Sun, 02 Aug 2026 10:00:00 GMT", d)
+    assert dt.near(None, d) and dt.near("garbage", d)
+
+
+def test_press_split_needs_add_ons():
+    a = {"found": True, "split_given": True, "source_kind": "news", "fixed_m": 85, "addons_m": 0,
+         "currency": "EUR", "evidence": [0]}
+    assert not dt.to_row(DEAL, a, ITEMS)["found"]
+    assert dt.to_row(DEAL, {**a, "source_kind": "club"}, ITEMS)["found"]
