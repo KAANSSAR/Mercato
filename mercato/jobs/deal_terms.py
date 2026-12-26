@@ -37,6 +37,7 @@ from mercato.jobs.rumours import TO_EUR, Gemini, clean
 RANK = {"filing": 1, "club": 2, "reporter": 3, "news": 4, "transfermarkt": 5}
 # Sites the fetch tools may not use (declined for legal reasons), and paywalls with no text
 SKIP_SITES = ("bbc.co.uk", "bbc.com", "theguardian.com", "theathletic.com", "nytimes.com")
+SKIP_OUTLETS = re.compile(r"\bbbc\b|guardian|the athletic|new york times", re.IGNORECASE)
 # Clubs listed on a stock exchange publish the terms; the search that finds their notice
 LISTED = [
     (re.compile(r"juventus", re.IGNORECASE), '"{name}" Juventus "financial years"'),
@@ -65,6 +66,9 @@ happen).
 
 Fields (amounts in millions, in the currency given):
 - found: true only if the results give at least the fixed or guaranteed part of the fee
+- split_given: true only if the results separate the fixed part from add-ons (e.g. "€60m plus
+  €15m in add-ons", "€100m guaranteed, rising to €116m"), or say there are no add-ons. A single
+  headline figure with nothing about add-ons is NOT a split (false), even if found is true
 - fixed_m: the fixed, guaranteed or upfront fee (if only one fee is given with no add-ons
   mentioned, that fee; if a fee is given "including add-ons", null)
 - addons_m: the most the add-ons, bonuses or variables could add, or null if not stated
@@ -86,6 +90,7 @@ Return JSON.
 
 SCHEMA = {"type": "OBJECT", "properties": {
     "found": {"type": "BOOLEAN"},
+    "split_given": {"type": "BOOLEAN"},
     "fixed_m": {"type": "NUMBER", "nullable": True},
     "addons_m": {"type": "NUMBER", "nullable": True},
     "addons_kind": {"type": "STRING", "enum": ["realistic", "difficult", "unknown"]},
@@ -95,7 +100,7 @@ SCHEMA = {"type": "OBJECT", "properties": {
     "source_kind": {"type": "STRING", "enum": ["filing", "club", "reporter", "news"]},
     "source_name": {"type": "STRING", "nullable": True},
     "evidence": {"type": "ARRAY", "items": {"type": "INTEGER"}},
-}, "required": ["found", "source_kind", "evidence"]}
+}, "required": ["found", "split_given", "source_kind", "evidence"]}
 
 
 # ---------------------------------------------------------------- search
@@ -127,13 +132,15 @@ def parse_news(xml: str) -> list[dict]:
     out = []
     for it in root.iter("item"):
         url = real_url((it.findtext("link") or "").strip())
-        if not url or any(s in url for s in SKIP_SITES):
-            continue
         src = it.find("source")
-        out.append({"url": url, "title": clean(it.findtext("title")),
-                    "summary": clean(it.findtext("description"))[:400],
-                    "outlet": (src.text if src is not None and src.text else urlparse(url).netloc),
-                    "published": it.findtext("pubDate")})
+        outlet = src.text if src is not None and src.text else urlparse(url).netloc
+        title = clean(it.findtext("title"))
+        # Google News links go through news.google.com, so check the outlet's name too
+        if not url or any(s in url for s in SKIP_SITES) or SKIP_OUTLETS.search(outlet) \
+                or re.search(r" - (BBC|The Guardian|The Athletic)[^-]*$", title):
+            continue
+        out.append({"url": url, "title": title, "summary": clean(it.findtext("description"))[:400],
+                    "outlet": outlet, "published": it.findtext("pubDate")})
     return out
 
 
@@ -214,6 +221,9 @@ def to_row(deal: dict, a: dict | None, items: list[dict]) -> dict:
            "effective_eur": None, "source_kind": None, "source_rank": None, "source_name": None,
            "url": None}
     if not a or not a.get("found") or a.get("fixed_m") is None:
+        return row
+    # one headline number isn't a split, unless it's from the club or its filing
+    if not a.get("split_given") and a.get("source_kind") not in ("filing", "club"):
         return row
     rate = TO_EUR.get((a.get("currency") or "EUR").upper(), 1.0) * 1e6
     fixed = float(a["fixed_m"]) * rate

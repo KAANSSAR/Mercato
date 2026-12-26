@@ -25,6 +25,7 @@ def test_parse_news_skips_blocked_sites():
     xml = """<rss><channel>
       <item><title>Núñez joins for €75m plus €25m</title><link>https://a.com/1</link><description>d</description></item>
       <item><title>BBC story</title><link>https://www.bbc.co.uk/sport/1</link></item>
+      <item><title>Mbappé deal - The Guardian</title><link>https://news.google.com/rss/articles/x</link></item>
     </channel></rss>"""
     got = dt.parse_news(xml)
     assert [g["url"] for g in got] == ["https://a.com/1"]
@@ -38,7 +39,7 @@ def test_fee_sentences_keep_only_the_fee():
 
 
 def test_to_row_splits_and_ranks():
-    a = {"found": True, "fixed_m": 75, "addons_m": 25, "addons_kind": "difficult", "instalment_years": None,
+    a = {"found": True, "split_given": True, "fixed_m": 75, "addons_m": 25, "addons_kind": "difficult", "instalment_years": None,
          "sell_on_pct": None, "currency": "EUR", "source_kind": "filing", "source_name": "Benfica CMVM",
          "evidence": [0]}
     row = dt.to_row(DEAL, a, ITEMS)
@@ -48,8 +49,14 @@ def test_to_row_splits_and_ranks():
 
 
 def test_to_row_rejects_a_split_that_does_not_fit_the_fee():
-    a = {"found": True, "fixed_m": 30, "addons_m": None, "currency": "EUR", "source_kind": "news", "evidence": []}
+    a = {"found": True, "split_given": True, "fixed_m": 30, "addons_m": None, "currency": "EUR",
+         "source_kind": "news", "evidence": []}
     assert not dt.to_row(DEAL, a, ITEMS)["found"]
+    # a lone headline figure from the press isn't a split
+    lone = {"found": True, "split_given": False, "fixed_m": 85, "addons_m": None, "currency": "EUR",
+            "source_kind": "news", "evidence": []}
+    assert not dt.to_row(DEAL, lone, ITEMS)["found"]
+    assert dt.to_row(DEAL, {**lone, "source_kind": "filing"}, ITEMS)["found"]
     assert not dt.to_row(DEAL, {"found": False, "source_kind": "news", "evidence": []}, ITEMS)["found"]
 
 

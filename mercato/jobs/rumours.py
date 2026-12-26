@@ -176,8 +176,10 @@ class Gemini:
                           if "generateContent" in m.get("supportedGenerationMethods", [])]
             except (httpx.HTTPError, ValueError, KeyError):
                 listed = list(FALLBACKS)
-            flash = sorted((m for m in listed if "flash" in m and "image" not in m and "tts" not in m
-                            and "live" not in m), reverse=True)
+            # plain Flash models only (gemini-3.6-flash, gemini-flash-lite-latest), newest first;
+            # no previews or special-purpose variants
+            plain = re.compile(r"^gemini-(\d+(\.\d+)?-flash(-lite)?|flash(-lite)?-latest)$")
+            flash = sorted((m for m in listed if plain.match(m)), reverse=True)
             self._others = [m for m in FALLBACKS if m in listed] + [m for m in flash if m not in FALLBACKS]
         return [m for m in self._others if m != self.model]
 
@@ -211,8 +213,12 @@ class Gemini:
                 if self.switch():
                     continue
                 break
-            if r.status_code in (429, 500, 503):
-                # busy: wait once, then try another model, which is usually under less load
+            if r.status_code == 429:
+                # our per-minute quota: waiting helps, a different model mostly doesn't
+                time.sleep(30 * (attempt + 1))
+                continue
+            if r.status_code in (500, 503):
+                # Google's side is busy: wait once, then try another model
                 if attempt >= 1 and self.switch():
                     continue
                 time.sleep(15 * (attempt + 1))
