@@ -39,7 +39,8 @@ FEEDS = {
 }
 # Gemini's free tier: a handful of requests a minute, so a pause between batches
 MODEL = "gemini-flash-latest"
-FALLBACK_MODEL = "gemini-2.5-flash"
+# when the model above is overloaded or gone, the next of these that the API still lists
+FALLBACKS = ("gemini-flash-lite-latest", "gemini-3-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite")
 BATCH = 20
 PAUSE_S = 7.0
 MAX_CALLS = 25
@@ -156,11 +157,39 @@ class Gemini:
     def __init__(self, key: str, client: httpx.Client):
         self.key, self.client, self.calls = key, client, 0
         self.model = MODEL
+        self._others: list[str] | None = None
 
     def ask(self, batch: list[dict]) -> list[dict]:
         text = PROMPT + "\n".join(
             f"[{i}] ({b['outlet']}) {b['title']}. {b['summary']}" for i, b in enumerate(batch))
         return self.json(text, SCHEMA) or []
+
+    def others(self) -> list[str]:
+        """Models to switch to: FALLBACKS the API still offers, then any other Flash model it
+        lists (names change as Google retires versions)."""
+        if self._others is None:
+            try:
+                r = self.client.get("https://generativelanguage.googleapis.com/v1beta/models",
+                                    params={"pageSize": 200}, headers={"x-goog-api-key": self.key}, timeout=30)
+                r.raise_for_status()
+                listed = [m["name"].removeprefix("models/") for m in r.json().get("models", [])
+                          if "generateContent" in m.get("supportedGenerationMethods", [])]
+            except (httpx.HTTPError, ValueError, KeyError):
+                listed = list(FALLBACKS)
+            flash = sorted((m for m in listed if "flash" in m and "image" not in m and "tts" not in m
+                            and "live" not in m), reverse=True)
+            self._others = [m for m in FALLBACKS if m in listed] + [m for m in flash if m not in FALLBACKS]
+        return [m for m in self._others if m != self.model]
+
+    def switch(self) -> bool:
+        """Move to the next model; False when there's none left to try."""
+        nxt = self.others()
+        if not nxt:
+            return False
+        print(f"  (switching AI model from {self.model} to {nxt[0]})", flush=True)
+        self._others.remove(nxt[0])
+        self.model = nxt[0]
+        return True
 
     def json(self, text: str, schema: dict):
         """One request: the prompt in, JSON matching the schema out (None if it never came)."""
@@ -168,25 +197,25 @@ class Gemini:
                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json",
                                      "responseSchema": schema}}
         r = None
-        for attempt in range(4):
+        for attempt in range(5):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
             try:
                 r = self.client.post(url, json=body, headers={"x-goog-api-key": self.key}, timeout=120)
             except httpx.TransportError:
-                if attempt == 3:
+                if attempt == 4:
                     raise
                 time.sleep(10 * (attempt + 1))  # a dropped connection: wait and try again
                 continue
             self.calls += 1
-            if r.status_code == 404 and self.model != FALLBACK_MODEL:
-                self.model = FALLBACK_MODEL
-                continue
+            if r.status_code == 404:  # this model is gone
+                if self.switch():
+                    continue
+                break
             if r.status_code in (429, 500, 503):
-                # overloaded: after the second try, switch to the fallback model, which is
-                # usually under less load
-                if attempt >= 1 and self.model != FALLBACK_MODEL:
-                    self.model = FALLBACK_MODEL
-                time.sleep(20 * (attempt + 1))
+                # busy: wait once, then try another model, which is usually under less load
+                if attempt >= 1 and self.switch():
+                    continue
+                time.sleep(15 * (attempt + 1))
                 continue
             r.raise_for_status()
             parts = r.json()["candidates"][0]["content"]["parts"]

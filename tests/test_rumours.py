@@ -90,3 +90,28 @@ def test_rows_from_ai_moves():
     r = rows[0]
     assert (r["mercato_id"], r["from_club_id"], r["to_club_id"], r["fee_eur"]) == (30, 7, 6, 25_000_000)
     assert (rows[1]["kind"], rows[1]["stage"]) == ("unknown", "interest")
+
+
+def test_gemini_moves_to_another_model_when_busy_or_gone(monkeypatch):
+    import httpx
+
+    from mercato.jobs import rumours
+
+    monkeypatch.setattr(rumours.time, "sleep", lambda s: None)
+    seen = []
+
+    def handler(req: httpx.Request):
+        if req.method == "GET":
+            return httpx.Response(200, json={"models": [
+                {"name": "models/gemini-flash-latest", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-9-flash", "supportedGenerationMethods": ["generateContent"]}]})
+        model = req.url.path.split("/")[-1].split(":")[0]
+        seen.append(model)
+        if model == "gemini-flash-latest":
+            return httpx.Response(503)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]})
+
+    g = rumours.Gemini("k", httpx.Client(transport=httpx.MockTransport(handler)))
+    assert g.json("hi", {}) == {"ok": True}
+    assert seen == ["gemini-flash-latest", "gemini-flash-latest", "gemini-9-flash"]
+    assert g.model == "gemini-9-flash"
