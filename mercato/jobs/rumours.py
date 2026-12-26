@@ -214,7 +214,13 @@ class Gemini:
                     continue
                 break
             if r.status_code == 429:
-                # our per-minute quota: waiting helps, a different model mostly doesn't
+                # the free tier's quotas are per model. Out for the day: waiting won't help, so
+                # move to another model. Out for the minute: wait, and switch if that keeps failing.
+                daily = "PerDay" in r.text or "per day" in r.text.lower()
+                if (daily or attempt >= 2) and self.switch():
+                    continue
+                if daily:
+                    break
                 time.sleep(30 * (attempt + 1))
                 continue
             if r.status_code in (500, 503):
