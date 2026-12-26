@@ -285,15 +285,21 @@ def move_kinds(t: pd.DataFrame) -> list[str | None]:
 
 
 def load_transfers(data_dir: Path = DATA_DIR) -> dict:
-    """Every move of the players we track, with its kind and market value at the time, for
+    """Every move of the players we value, with its kind and market value at the time, for
     the transfer history on player pages. Run monthly with the model (the dataset updates
-    weekly); adds clubs it hasn't seen."""
+    weekly); adds clubs it hasn't seen. Only players in the top five leagues now or valued by
+    the latest model run: everyone's history would take 60 MB of a 500 MB database."""
     from mercato.db import connect, job_run, upsert
 
     transfers = read("transfers", data_dir)
     with connect() as conn, job_run(conn, "tm_transfers_load") as stats:
         with conn.cursor() as cur:
-            cur.execute("select tm_player_id, mercato_id from id_map where tm_player_id is not null")
+            cur.execute("""
+                select m.tm_player_id, m.mercato_id from id_map m join players p using (mercato_id)
+                where m.tm_player_id is not null
+                  and (p.current_top5 or exists (
+                        select 1 from valuations v where v.mercato_id = m.mercato_id
+                          and v.model_run_id = (select max(id) from model_runs)))""")
             pid_map = dict(cur.fetchall())
         tr = transfers[transfers["player_id"].isin(pid_map)].copy()
         names = {**dict(zip(tr["from_club_id"], tr["from_club_name"])),
