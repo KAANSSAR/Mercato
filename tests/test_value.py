@@ -295,3 +295,20 @@ def test_breakdown_adds_up_to_the_value_in_both_views():
         keys = {k for b in v["breakdown"] for k, _ in b["steps"]}
         assert ({"league", "club", "middle"} <= keys) == (kw == {})
         assert all(0 <= p <= 100 for i in v["inputs"] for _, p in i.values())
+
+
+def test_calibrated_pull_follows_what_the_market_pays_at_each_level():
+    import numpy as np
+
+    from mercato.model.value import calibration
+    rng = np.random.default_rng(1)
+    x = rng.normal(16, 1, 2000)
+    # agreement is loose in the middle and tight at the top, as with the stars
+    y = x + rng.normal(0, 1, 2000) * np.where(x > 17.5, 0.1, 0.8)
+    cal = calibration(x, y)
+    grid = np.linspace(13, 19, 50)
+    assert np.all(np.diff(cal(grid)) >= -1e-12)  # never falls
+    top = x > np.quantile(x, 0.97)
+    straight = np.median(y) + np.corrcoef(x, y)[0, 1] * (x[top] - np.median(y))
+    # the straight pull drags the top down; the calibrated one keeps it near the market
+    assert abs(np.median(cal(x[top]) - y[top])) < abs(np.median(straight - y[top]))

@@ -62,7 +62,6 @@ from mercato.model.projection import (
 )
 from mercato.model.rating import (
     COMPONENTS,
-    WEIGHTS,
     WEIGHTS_EXPERT,
     _pct,
     game_features,
@@ -225,7 +224,7 @@ def _ols_x(li: np.ndarray, line: np.ndarray) -> np.ndarray:
 def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         additive: bool = True, method: str = "projection", prefs: str = "market",
         age_curve: bool = False, market: bool = True, market_rounds: int = MARKET_ROUNDS,
-        shrink: bool = True, verbose: bool = True, market_cap: float = MARKET_CAP) -> dict:
+        shrink: bool | str = True, verbose: bool = True, market_cap: float = MARKET_CAP) -> dict:
     """market: transfer value (the market's league, club, UCL and age terms on top);
     False: performance value. shrink (transfer value only): see value()."""
     """method projection (v2.3): projected performance over six years, discounted.
@@ -470,7 +469,7 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
     slope = np.ones(len(v))
     parts = ([(v["line"] == ln).to_numpy() for ln in LINE_NAMES] if mode == "rank_line"
              else [np.ones(len(v), dtype=bool)])
-    scales = []  # (part, raw -> log euro, shrink (mid, rho) or None): for the breakdown
+    scales = []  # (part, raw -> log euro, log euro -> shrunk log euro or None): for the breakdown
     for m in parts:
         r = reg & m
         if r.sum() < 20:  # too few regulars in this line: use the whole market
@@ -492,10 +491,21 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
             if r.sum() < 20:
                 continue
             y = np.log(v.loc[r, "tm_value"].to_numpy(float))
-            rho = float(np.clip(np.corrcoef(logs[r, 1], y)[0, 1], 0.3, 1.0))
-            mid = float(np.median(y))
-            logs[m] = mid + rho * (logs[m] - mid)
-            scales[k][2] = (mid, rho)
+            if result["shrink"] == "calibrated":
+                cal = calibration(logs[r, 1], y)
+            else:
+                rho = float(np.clip(np.corrcoef(logs[r, 1], y)[0, 1], 0.3, 1.0))
+                mid = float(np.median(y))
+                cal = (lambda x, mid=mid, rho=rho: mid + rho * (np.asarray(x) - mid))
+            width = logs[m, 2] - logs[m, 0]
+            centre = cal(logs[m, 1])
+            # the likely range keeps its width around the new centre, scaled like the centre
+            slope = np.clip((cal(logs[m, 1] + 0.05) - cal(logs[m, 1] - 0.05)) / 0.1, 0.3, 1.0)
+            lo_share = (logs[m, 1] - logs[m, 0]) / np.where(width > 0, width, 1)
+            logs[m, 0] = centre - slope * width * lo_share
+            logs[m, 2] = centre + slope * width * (1 - lo_share)
+            logs[m, 1] = centre
+            scales[k][2] = cal
     v["p10"], v["p50"], v["p90"] = np.exp(logs[:, 0]), np.exp(logs[:, 1]), np.exp(logs[:, 2])
     cap = result["cap"]
     v["capped"] = v["p50"] > cap
@@ -607,8 +617,7 @@ def breakdown(pool: pd.DataFrame, result: dict, v: pd.DataFrame, log_raw: np.nda
                      for k, n in enumerate(names)]
             p50 = float(v["p50"].iloc[i])
             if shr is not None:
-                mid, rho = shr
-                shrunk = float(np.exp(mid + rho * (np.log(unshrunk[j]) - mid)))
+                shrunk = float(np.exp(shr(np.log(unshrunk[j]))))
                 steps.append(["middle", round(shrunk - float(unshrunk[j]), -5)])
             else:
                 shrunk = float(unshrunk[j])
@@ -617,6 +626,35 @@ def breakdown(pool: pd.DataFrame, result: dict, v: pd.DataFrame, log_raw: np.nda
             out[i] = {"start": round(float(L[j, 0]), -5), "age_ref": BREAKDOWN_AGE,
                       "steps": steps, "end": round(p50, -5)}
     return out
+
+
+CAL_BINS = 20  # Mercato-rank bins for the calibrated pull towards the middle
+
+
+def calibration(x: np.ndarray, y: np.ndarray, bins: int = CAL_BINS):
+    """What the market actually pays for the players Mercato puts at each level of a line:
+    regulars in CAL_BINS bins by Mercato's (unshrunk) log value, the median log Transfermarkt
+    value in each, kept rising, joined by straight lines. The straight pull (v3.5) uses one
+    agreement number for the whole line, but Mercato and the market agree best about the
+    stars (everyone knows Haaland is elite), so it pulled the top hardest of all: Haaland
+    €107m and Yamal €151m against €200m. Beyond the first and last bins it continues at the
+    straight pull's slope."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    ok = np.isfinite(x) & np.isfinite(y)
+    x, y = x[ok], y[ok]
+    rho = float(np.clip(np.corrcoef(x, y)[0, 1], 0.3, 1.0))
+    edges = np.unique(np.quantile(x, np.linspace(0, 1, bins + 1)))
+    idx = np.clip(np.searchsorted(edges, x, side="right") - 1, 0, len(edges) - 2)
+    cx = np.array([np.median(x[idx == b]) for b in range(len(edges) - 1) if (idx == b).any()])
+    cy = np.array([np.median(y[idx == b]) for b in range(len(edges) - 1) if (idx == b).any()])
+    cy = np.maximum.accumulate(cy)
+
+    def cal(v):
+        v = np.asarray(v, float)
+        out = np.interp(v, cx, cy)
+        out = np.where(v < cx[0], cy[0] + rho * (v - cx[0]), out)
+        return np.where(v > cx[-1], cy[-1] + rho * (v - cx[-1]), out)
+    return cal
 
 
 def inputs(pool: pd.DataFrame, reg: np.ndarray) -> list[dict]:
@@ -887,10 +925,10 @@ WATCH = ("Rodri", "Aurélien Tchouaméni", "Vitinha", "Declan Rice", "Martín Zu
 # v3.6 kept the holding-midfielder weights and the limit of 2: a limit of 3 only reshuffled
 # the top of each line (Rice +€35m, Haaland +€32m, Pedri -€34m, Yamal -€18m) with the checks
 # unchanged and players at the strongest clubs +2% to +8% over
-COMPARE = {  # name: (weights, market cap)
-    "now (v3.6)": (None, MARKET_CAP),
-    "v3.5 midfield": ({k: w for k, w in WEIGHTS.items() if k != "DM"}, MARKET_CAP),
-    "cap 3": (None, 3.0),
+COMPARE = {  # name: (weights, market cap, pull towards the middle)
+    "now (v3.6)": (None, MARKET_CAP, True),
+    "calibrated pull": (None, MARKET_CAP, "calibrated"),
+    "no pull": (None, MARKET_CAP, False),
 }
 
 
@@ -898,9 +936,10 @@ def compare_runs(d: Data, prep: dict, names: dict) -> None:
     """Transfer value under each COMPARE setting: the checks, how the holding midfielders
     and players at the strongest clubs sit against Transfermarkt, and the WATCH list."""
     rows, table = {}, {}
-    for label, (weights, cap) in COMPARE.items():
+    for label, (weights, cap, pull) in COMPARE.items():
         print(f"\n=== compare: {label} ===", flush=True)
-        v = fit(prep, weights=weights, market=True, market_cap=cap, verbose=False)["values"]
+        v = fit(prep, weights=weights, market=True, market_cap=cap, shrink=pull,
+                verbose=False)["values"]
         c = check(v, names)
         r = v[regulars(v) & ~v["low_confidence"]]
         ratio = r["p50"] / r["tm_value"]
@@ -911,6 +950,11 @@ def compare_runs(d: Data, prep: dict, names: dict) -> None:
                        "beyond_50pct": c["beyond_50pct"], "MID": c["by_line"].get("MID"),
                        "DM gap": gap(r["group"] == "DM"), "CM gap": gap(r["group"] == "CM"),
                        "strongest 10% of clubs gap": gap(top),
+                       # judge the top both ways: picked by Transfermarkt's price, any
+                       # honest estimate comes out under (picking on the other's error)
+                       "top 5% by Transfermarkt gap": gap(r["tm_value"] >= r["tm_value"].quantile(0.95)),
+                       "top 5% by Mercato gap": gap(r["p50"] >= r["p50"].quantile(0.95)),
+                       "bottom half by Mercato gap": gap(r["p50"] <= r["p50"].median()),
                        "market limit hit": f"{int(r['market_capped'].sum())} regulars"}
         nm = v["player_id"].map(names)
         for w in WATCH:
