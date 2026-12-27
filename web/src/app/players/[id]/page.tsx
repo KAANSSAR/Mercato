@@ -267,8 +267,9 @@ async function History({ id }: { id: number }) {
       <div className="mt-4"><TransferHistory moves={await getTransferHistory(id)} /></div>
       <p className="mt-3 text-xs text-dim">
         Moves from Transfermarkt&apos;s open dataset and our daily squad lists; fee splits from club
-        filings and transfer reports where they were given. Mercato then is our value on the 1 July
-        before the move.
+        filings and transfer reports where they were given. Fair price then blends our value
+        and Transfermarkt&apos;s on the 1 July before the move (left blank where our model had too
+        little to go on), the same yardstick as the overpay story.
       </p>
     </section>
   );

@@ -1098,7 +1098,9 @@ export async function getTransferHistory(id: number): Promise<HistoryMove[]> {
         coalesce((select max(transfer_date) from transfers where mercato_id = ${id}), '1900-01-01'::date) + 30
     )
     select t.*, fc.name as from_name, fc.logo_url as from_logo, tc.name as to_name, tc.logo_url as to_logo,
-           fc.current_top5 as from_top5, tc.current_top5 as to_top5, h.value_eur as mercato_then,
+           fc.current_top5 as from_top5, tc.current_top5 as to_top5, case when h.low_confidence then null
+             when h.value_eur > 0 and h.tm_value_eur > 0 then sqrt(h.value_eur * h.tm_value_eur)
+           end as mercato_then,
            d.fixed_eur as dt_fixed, d.addons_eur as dt_addons, d.addons_kind as dt_addons_kind,
            d.instalment_years as dt_years, d.sell_on_pct as dt_sell_on, d.effective_eur as dt_effective,
            d.source_kind as dt_source_kind, d.source_name as dt_source_name, d.url as dt_url
