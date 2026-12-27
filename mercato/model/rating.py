@@ -229,7 +229,11 @@ def components(f: pd.DataFrame) -> pd.DataFrame:
         x_out = g * col("xg90") + a * col("xa90")
         blend = (XG_BLEND * cover).where(x_out.notna(), 0)
         f["output"] = (1 - blend) * f["output"] + blend * x_out.fillna(0)
-    f["creation"] = col("key_passes90") + 3 * col("big_chances90") + 0.2 * col("prog_carries90")
+    # carries only exist from 2026/27 (model.bsd_features): without them, his position's
+    # typical number, so creation neither rewards nor punishes the gap in the feed
+    prog = col("prog_carries90")
+    prog = prog.fillna(prog.groupby(f["group"]).transform("median")).fillna(0.0)
+    f["creation"] = col("key_passes90") + 3 * col("big_chances90") + 0.2 * prog
     f["defending"] = (col("padj_interceptions90") + 0.5 * col("padj_recoveries90")
                       + 0.5 * col("padj_tackles90"))
     kind = f["group"].map(lambda g: g if g in ("CB", "FB") else "MID")

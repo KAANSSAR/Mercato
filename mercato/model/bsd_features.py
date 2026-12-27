@@ -128,6 +128,12 @@ def prepare_bsd(df: pd.DataFrame) -> pd.DataFrame:
     for c in ["key_passes", "big_chances", "prog_carries", "tackles_won", "interceptions",
               "recoveries", "aerials_won", "clearances"]:
         df[c] = df[c].fillna(0.0)
+    # BSD only tracks progressive carries from the 2026/27 season: before that every player
+    # in a match gets 0, which read as "never carries the ball forward" (Rice 0.06 a game,
+    # 100th percentile). A match where nobody has one has no carries feed: unknown, not 0
+    if "bsd_event_id" in df:
+        fed = df.groupby("bsd_event_id")["prog_carries"].transform("sum") > 0
+        df["prog_carries"] = df["prog_carries"].where(fed)
     # possession: the opponent's share of the touches; without it, no adjustment
     opp = 1 - _num(df, "team_poss")
     factor = (0.5 / opp.where(opp > 0)).clip(*PADJ_CAP).fillna(1.0)

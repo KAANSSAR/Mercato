@@ -204,3 +204,14 @@ def test_add_context_possession_xga_and_opponent_attack():
     # opponent of 1 is 200 (xG 0.5); of 2 is 100 (2.0 at home, 3.0 away: 2.5); of 3 is 300 (1.0)
     assert out["opp_xgf"].tolist() == pytest.approx([0.5, 2.5, 1.0])
     assert out["has_xg"].all()
+
+
+def test_matches_without_a_carries_feed_count_as_unknown():
+    from mercato.model.bsd_features import prepare_bsd
+    bsd = prepare_bsd(pd.DataFrame({
+        "player_id": [1, 2, 1, 2], "bsd_event_id": [10, 10, 11, 11], "minutes": 90, "has_xg": True,
+        "date": pd.to_datetime(["2025-09-01", "2025-09-01", "2026-09-01", "2026-09-01"]),
+        "prog_carries": [0, 0, 3, 0]}))  # match 10 is from before BSD tracked carries
+    old = bsd[bsd["bsd_event_id"] == 10]["prog_carries"]
+    new = bsd[bsd["bsd_event_id"] == 11]["prog_carries"]
+    assert old.isna().all() and list(new) == [3, 0]  # a real 0 in a tracked match stays 0
