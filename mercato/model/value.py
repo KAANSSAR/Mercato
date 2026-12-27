@@ -82,7 +82,7 @@ from mercato.model.train import (
 )
 from mercato.sources.tm_datasets import TOP5
 
-VERSION = "v3.6"
+VERSION = "v3.7"
 # saved each week, transfer last (the site's default): (weights, market terms)
 VARIANTS = {"expert": ("expert", True), "performance": (None, False), "transfer": (None, True)}
 CURVE_PARAMS = {"max_depth": 3, "learning_rate": 0.03, "min_child_weight": 20,
@@ -224,7 +224,8 @@ def _ols_x(li: np.ndarray, line: np.ndarray) -> np.ndarray:
 def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         additive: bool = True, method: str = "projection", prefs: str = "market",
         age_curve: bool = False, market: bool = True, market_rounds: int = MARKET_ROUNDS,
-        shrink: bool | str = True, verbose: bool = True, market_cap: float = MARKET_CAP) -> dict:
+        shrink: bool | str = "calibrated", verbose: bool = True,
+        market_cap: float = MARKET_CAP) -> dict:
     """market: transfer value (the market's league, club, UCL and age terms on top);
     False: performance value. shrink (transfer value only): see value()."""
     """method projection (v2.3): projected performance over six years, discounted.
@@ -629,6 +630,22 @@ def breakdown(pool: pd.DataFrame, result: dict, v: pd.DataFrame, log_raw: np.nda
 
 
 CAL_BINS = 20  # Mercato-rank bins for the calibrated pull towards the middle
+CAL_MIN_PER_BIN = 25  # fewer bins for a small line, so each median means something
+
+
+def _pava(y: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """Weighted least-squares fit of y that never falls (pool adjacent violators)."""
+    vals, wts, sizes = [], [], []
+    for v, x in zip(y, w):
+        vals.append(float(v))
+        wts.append(float(x))
+        sizes.append(1)
+        while len(vals) > 1 and vals[-2] > vals[-1]:
+            v2, w2, s2 = vals.pop(), wts.pop(), sizes.pop()
+            vals[-1] = (vals[-1] * wts[-1] + v2 * w2) / (wts[-1] + w2)
+            wts[-1] += w2
+            sizes[-1] += s2
+    return np.repeat(vals, sizes)
 
 
 def calibration(x: np.ndarray, y: np.ndarray, bins: int = CAL_BINS):
@@ -643,11 +660,16 @@ def calibration(x: np.ndarray, y: np.ndarray, bins: int = CAL_BINS):
     ok = np.isfinite(x) & np.isfinite(y)
     x, y = x[ok], y[ok]
     rho = float(np.clip(np.corrcoef(x, y)[0, 1], 0.3, 1.0))
+    bins = int(max(3, min(bins, len(x) // CAL_MIN_PER_BIN)))
     edges = np.unique(np.quantile(x, np.linspace(0, 1, bins + 1)))
     idx = np.clip(np.searchsorted(edges, x, side="right") - 1, 0, len(edges) - 2)
-    cx = np.array([np.median(x[idx == b]) for b in range(len(edges) - 1) if (idx == b).any()])
-    cy = np.array([np.median(y[idx == b]) for b in range(len(edges) - 1) if (idx == b).any()])
-    cy = np.maximum.accumulate(cy)
+    keep = [b for b in range(len(edges) - 1) if (idx == b).any()]
+    cx = np.array([np.median(x[idx == b]) for b in keep])
+    cy = np.array([np.median(y[idx == b]) for b in keep])
+    n = np.array([(idx == b).sum() for b in keep], float)
+    # kept rising by pooling neighbours that fall (pool adjacent violators), not by carrying
+    # the highest so far forward, which drifts upwards wherever the bins are noisy
+    cy = _pava(cy, n)
 
     def cal(v):
         v = np.asarray(v, float)
@@ -925,10 +947,12 @@ WATCH = ("Rodri", "Aurélien Tchouaméni", "Vitinha", "Declan Rice", "Martín Zu
 # v3.6 kept the holding-midfielder weights and the limit of 2: a limit of 3 only reshuffled
 # the top of each line (Rice +€35m, Haaland +€32m, Pedri -€34m, Yamal -€18m) with the checks
 # unchanged and players at the strongest clubs +2% to +8% over
+# v3.7 took the calibrated pull (model check, Dec 2026): typical miss 37% to 34%, Mercato's
+# top 5% -9% to +5% against Transfermarkt (Haaland €104m to €115m, Pedri €114m to €142m),
+# at the cost of 26% to 28% of regulars more than 50% away. No pull at all: 41% typical miss
 COMPARE = {  # name: (weights, market cap, pull towards the middle)
-    "now (v3.6)": (None, MARKET_CAP, True),
-    "calibrated pull": (None, MARKET_CAP, "calibrated"),
-    "no pull": (None, MARKET_CAP, False),
+    "now (v3.7)": (None, MARKET_CAP, "calibrated"),
+    "v3.6 straight pull": (None, MARKET_CAP, True),
 }
 
 

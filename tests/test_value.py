@@ -312,3 +312,9 @@ def test_calibrated_pull_follows_what_the_market_pays_at_each_level():
     straight = np.median(y) + np.corrcoef(x, y)[0, 1] * (x[top] - np.median(y))
     # the straight pull drags the top down; the calibrated one keeps it near the market
     assert abs(np.median(cal(x[top]) - y[top])) < abs(np.median(straight - y[top]))
+
+
+def test_pava_pools_falls_without_drifting_up():
+    from mercato.model.value import _pava
+    out = _pava(np.array([1.0, 3.0, 2.0, 4.0]), np.ones(4))
+    assert list(out) == [1.0, 2.5, 2.5, 4.0]  # the highest-so-far would have given 3, 3
