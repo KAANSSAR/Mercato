@@ -44,7 +44,7 @@ def main(names: list[str]):
               f"€{v['p90'] / 1e6:.1f}m), Transfermarkt €{(r['tm_value'] or 0) / 1e6:.1f}m")
         print(f"  rating {r['rating']:.1f}, score {r['score']:+.2f}")
         print("  raw: " + ", ".join(f"{c} {r[c]:.3g}" for c in RAW))
-        w = result["weights"][v["line"]]
+        w = result["weights"].get(r["group"]) or result["weights"][v["line"]]
         print("  component   value   typical   spread      z   weight  adds")
         for c in COMPONENTS:
             med, mad = ref[c].get(r["group"], (np.nan, np.nan))

@@ -39,6 +39,9 @@ export function stepText(key: string, c: Ctx): { label: string; about: string } 
       return { label: "The market and his age", about: "What buyers pay for his age beyond what's left of his career (resale, contract length)" };
     case "position":
       return { label: "The market and his position", about: "How the market prices his position within his line" };
+    case "market_cap":
+      return { label: "Limit on the market extras",
+               about: "League, club, Champions League, age and position together can only move a value so far, so a few players at the very biggest clubs hit the limit" };
     case "middle":
       return { label: "Pull towards the middle", about: "No ranking is perfect, so a best guess at a price sits closer to the typical one at both ends" };
     case "contract": {

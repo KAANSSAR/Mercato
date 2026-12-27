@@ -62,6 +62,8 @@ from mercato.model.projection import (
 )
 from mercato.model.rating import (
     COMPONENTS,
+    WEIGHTS,
+    WEIGHTS_DM,
     WEIGHTS_EXPERT,
     _pct,
     game_features,
@@ -224,7 +226,7 @@ def _ols_x(li: np.ndarray, line: np.ndarray) -> np.ndarray:
 def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
         additive: bool = True, method: str = "projection", prefs: str = "market",
         age_curve: bool = False, market: bool = True, market_rounds: int = MARKET_ROUNDS,
-        shrink: bool = True, verbose: bool = True) -> dict:
+        shrink: bool = True, verbose: bool = True, market_cap: float = MARKET_CAP) -> dict:
     """market: transfer value (the market's league, club, UCL and age terms on top);
     False: performance value. shrink (transfer value only): see value()."""
     """method projection (v2.3): projected performance over six years, discounted.
@@ -274,6 +276,8 @@ def fit(prep: dict, weights: dict | None = None, scale: str = "rank_line",
                     pr["group"].map(GROUP_LINE).to_numpy()) @ coef
         if market:
             result["market"] = market_terms(lr, pr, np.log(pr["tm_value"].to_numpy(float)))
+            if result["market"]:
+                result["market"]["cap"] = market_cap
             metrics["market"] = market_effects(result["market"])
         if age_curve:
             result["age_curve"] = age_market(lr, pr["group"].map(GROUP_LINE).to_numpy(),
@@ -416,7 +420,8 @@ def refine_market(pool: pd.DataFrame, result: dict, rounds: int = MARKET_ROUNDS)
 def market_term(f: pd.DataFrame, spec: dict | None) -> np.ndarray:
     if not spec:
         return np.zeros(len(f))
-    return np.clip(_market_basis(f, spec) @ np.asarray(spec["coef"]), -MARKET_CAP, MARKET_CAP)
+    cap = spec.get("cap", MARKET_CAP)
+    return np.clip(_market_basis(f, spec) @ np.asarray(spec["coef"]), -cap, cap)
 
 
 def market_effects(spec: dict | None) -> dict:
@@ -455,6 +460,10 @@ def value(pool: pd.DataFrame, result: dict) -> pd.DataFrame:
     v = pool[["player_id", "group", "age", "minutes_best", "minutes_1y", "tm_value", "rating",
               "score"] + [f"z_{c}" for c in COMPONENTS]].copy()
     v["line"] = v["group"].map(GROUP_LINE)
+    spec = result.get("market")
+    v["market_capped"] = (np.abs(market_term(pool, spec)) >= spec.get("cap", MARKET_CAP) - 1e-9) \
+        if spec else False
+    v["club_elo"] = pd.to_numeric(pool["club_elo"], errors="coerce") if "club_elo" in pool else np.nan
     reg = regulars(v).to_numpy()
     mode = result["scale_mode"]
     lo, hi = result["band"]
@@ -568,7 +577,9 @@ def breakdown(pool: pd.DataFrame, result: dict, v: pd.DataFrame, log_raw: np.nda
         X = _market_basis(pool, spec)
         c = np.asarray(spec["coef"])
         groups = {g: X[:, idx] @ c[idx] for g, idx in _market_groups(spec).items()}
-        groups["position"] = groups["position"] + (mterm - sum(groups.values()))  # the clip
+        # the limit on the market terms together: its own step, so it isn't mistaken for
+        # what the market pays for his position (v3.5 showed Rice -€50m "position")
+        groups["market_cap"] = mterm - sum(groups.values())
     out = [None] * len(v)
     for m, to_eur, shr in scales:
         r = reg & m
@@ -851,9 +862,53 @@ def save(result: dict, values: pd.DataFrame, variant: str = "pure") -> dict:
     return {"model_run_id": run_id, "valuations": len(rows), "saved_to": str(out)}
 
 
+WATCH = ("Rodri", "Aurélien Tchouaméni", "Vitinha", "Declan Rice", "Martín Zubimendi",
+         "Moisés Caicedo", "João Neves", "Pedri", "Jude Bellingham", "Florian Wirtz",
+         "Lamine Yamal", "Erling Haaland", "Kylian Mbappé", "William Saliba")
+COMPARE = {  # name: (weights, market cap)
+    "now (v3.5)": (None, MARKET_CAP),
+    "cap 3": (None, 3.0),
+    "DM weights": ({**WEIGHTS, "DM": WEIGHTS_DM}, MARKET_CAP),
+    "both": ({**WEIGHTS, "DM": WEIGHTS_DM}, 3.0),
+}
+
+
+def compare_runs(d: Data, prep: dict, names: dict) -> None:
+    """Transfer value under each COMPARE setting: the checks, how the holding midfielders
+    and players at the strongest clubs sit against Transfermarkt, and the WATCH list."""
+    rows, table = {}, {}
+    for label, (weights, cap) in COMPARE.items():
+        print(f"\n=== compare: {label} ===", flush=True)
+        v = fit(prep, weights=weights, market=True, market_cap=cap, verbose=False)["values"]
+        c = check(v, names)
+        r = v[regulars(v) & ~v["low_confidence"]]
+        ratio = r["p50"] / r["tm_value"]
+        top = r["club_elo"] >= r["club_elo"].quantile(0.9)
+        def gap(m, ratio=ratio):
+            return f"{ratio[m].median() - 1:+.0%} (n={int(m.sum())})"
+        rows[label] = {"rank_agreement": c["rank_agreement"], "typical_miss": c["typical_miss"],
+                       "beyond_50pct": c["beyond_50pct"], "MID": c["by_line"].get("MID"),
+                       "DM gap": gap(r["group"] == "DM"), "CM gap": gap(r["group"] == "CM"),
+                       "strongest 10% of clubs gap": gap(top),
+                       "market limit hit": f"{int(r['market_capped'].sum())} regulars"}
+        nm = v["player_id"].map(names)
+        for w in WATCH:
+            hit = v[nm == w]
+            if len(hit):
+                x = hit.iloc[0]
+                table.setdefault(w, {})[label] = f"€{x.p50 / 1e6:.0f}m"
+                table[w]["TM"] = f"€{(x.tm_value or 0) / 1e6:.0f}m"
+    print("\n=== compare: summary ===")
+    print(json.dumps(rows, indent=2, ensure_ascii=False))
+    print("\n=== compare: watch list (before contract terms) ===")
+    print(pd.DataFrame(table).T.to_string())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry", action="store_true", help="fit and print only")
+    ap.add_argument("--compare", action="store_true",
+                    help="only compare the candidate settings (COMPARE); writes nothing")
     ap.add_argument("--backtest", action="store_true", help="also run the Transfermarkt backtest")
     args = ap.parse_args()
     d = load()
@@ -861,6 +916,9 @@ def main():
     prep = prepare(d, current_rows(d))
     print(f"BSD match rows: {0 if d.bsd is None else len(d.bsd)}, "
           f"expert ratings: {0 if d.expert is None else len(d.expert)}")
+    if args.compare:
+        compare_runs(d, prep, names)
+        return
     runs = {}
     for variant, (wname, market) in VARIANTS.items():
         if wname == "expert" and (d.expert is None or not len(d.expert)):

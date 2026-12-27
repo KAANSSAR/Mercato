@@ -1,0 +1,25 @@
+name: model check
+
+# Manual: refit transfer value under the candidate settings in mercato.model.value COMPARE
+# and print how each sits against Transfermarkt. Reads the database, writes nothing.
+on:
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --extra model --extra data
+      - name: Transfermarkt dataset
+        run: |
+          curl -fsSL -o /tmp/tm.zip https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data/transfermarkt-datasets.zip
+          mkdir -p /tmp/tm data/tm
+          unzip -q -o /tmp/tm.zip -d /tmp/tm
+          find /tmp/tm -name '*.csv.gz' -exec gunzip -f {} +
+          find /tmp/tm -name '*.csv' -exec mv -f {} data/tm/ \;
+      - run: uv run python -m mercato.model.value --compare
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
