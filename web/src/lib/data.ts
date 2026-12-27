@@ -125,7 +125,8 @@ export async function getPlayer(id: number, view: View = "transfer"): Promise<Pl
     select p.mercato_id, p.name, p.photo_url, p.position_group, p.sub_position, p.foot,
            p.club_as_of, p.club_source, p.current_top5, m.run_at,
            p.availability, p.injury_type, p.injury_return,
-           p.height_cm, p.contract_until, date_part('year', age(p.birth_date))::int as age,
+           p.height_cm, coalesce(bp.contract_until, case when moved.after_tm then null else p.contract_until end)
+             as contract_until, date_part('year', age(p.birth_date))::int as age,
            c.id as club_id, c.name as club, c.logo_url as club_logo, c.tm_competition,
            c.colour_primary as c1, c.colour_secondary as c2,
            n.id as nation_id, n.name as nation, n.flag_code, n.colour_primary as n1, n.colour_secondary as n2,
@@ -139,6 +140,12 @@ export async function getPlayer(id: number, view: View = "transfer"): Promise<Pl
     left join valuations v on v.mercato_id = p.mercato_id and v.model_run_id = m.id
     left join lateral (select value_eur, as_of from tm_values tv where tv.mercato_id = p.mercato_id
                        order by as_of desc limit 1) t on true
+    -- contract end: BSD's weekly profile first; Transfermarkt's only if he hasn't moved since
+    left join lateral (select b.contract_until from bsd_player_profile b
+                       where b.mercato_id = p.mercato_id and b.contract_until is not null
+                       order by b.fetched_at desc limit 1) bp on true
+    left join lateral (select exists (select 1 from club_moves cm where cm.mercato_id = p.mercato_id
+                         and cm.detected_on > coalesce(t.as_of, '1900-01-01'::date)) as after_tm) moved on true
     where p.mercato_id = ${id}`);
   if (!r.length) return null;
   const x = r[0];

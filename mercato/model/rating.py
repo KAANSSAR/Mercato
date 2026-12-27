@@ -100,12 +100,15 @@ WEIGHTS = {
     "GK": {"impact": 0.05, "defence": 0.20, "goalkeeping": 0.25, "minutes": 0.20,
            "opposition": 0.10, "team_level": 0.20},
 }
-# v3.6 candidate: holding midfielders judged on what a No. 6 does. On the midfield weights
+# v3.6: holding midfielders judged on what a No. 6 does. On the midfield weights
 # (35% output and creation) Tchouaméni, 99th percentile on duels and 95th on the ball, rated
 # like an average midfielder because he doesn't score or make chances. Weights can be keyed
 # by a position group as well as a line; a group's own weights win over its line's.
 WEIGHTS_DM = {"output": 0.10, "creation": 0.10, "impact": 0.10, "defence": 0.05, "defending": 0.10,
               "duels": 0.10, "on_ball": 0.15, "minutes": 0.15, "opposition": 0.05, "team_level": 0.10}
+# checked against v3.5 (model check, Dec 2026): midfield beyond 50% of Transfermarkt 29% to
+# 28%, holding midfielders -8% to -7%, Tchouaméni €47m to €65m, the rest of the market unchanged
+WEIGHTS["DM"] = WEIGHTS_DM
 # v3.1, kept for comparison: defenders 30% on team-shared parts
 WEIGHTS_V31 = {**WEIGHTS, "DEF": {"output": 0.05, "impact": 0.10, "defence": 0.10, "duels": 0.15,
                                   "defending": 0.05, "prevention": 0.10, "errors": 0.05,

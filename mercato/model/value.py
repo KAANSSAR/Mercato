@@ -63,7 +63,6 @@ from mercato.model.projection import (
 from mercato.model.rating import (
     COMPONENTS,
     WEIGHTS,
-    WEIGHTS_DM,
     WEIGHTS_EXPERT,
     _pct,
     game_features,
@@ -84,7 +83,7 @@ from mercato.model.train import (
 )
 from mercato.sources.tm_datasets import TOP5
 
-VERSION = "v3.5"
+VERSION = "v3.6"
 # saved each week, transfer last (the site's default): (weights, market terms)
 VARIANTS = {"expert": ("expert", True), "performance": (None, False), "transfer": (None, True)}
 CURVE_PARAMS = {"max_depth": 3, "learning_rate": 0.03, "min_child_weight": 20,
@@ -784,12 +783,32 @@ def backtest(d: Data, weights: dict | None = None, scale: str = "rank_line",
 
 # ---------- save ----------
 
+# His contract end: BSD's player profile (refreshed weekly) where it has one, else
+# Transfermarkt's dataset, unless he has moved since that dataset, when its date is his old
+# club's contract (Rodri's City deal to 2027 after he signed at Barcelona to 2030) and the
+# contract counts as unknown.
+CONTRACT_SQL = """
+    select p.mercato_id,
+           coalesce(f.contract_until,
+                    case when not exists (select 1 from club_moves cm
+                                          where cm.mercato_id = p.mercato_id
+                                            and cm.detected_on > coalesce(t.as_of, '1900-01-01'))
+                         then p.contract_until end) as contract_until,
+           p.club_id
+    from players p
+    left join lateral (select contract_until from bsd_player_profile b
+                       where b.mercato_id = p.mercato_id and b.contract_until is not null
+                       order by b.fetched_at desc limit 1) f on true
+    left join lateral (select as_of from tm_values tv where tv.mercato_id = p.mercato_id
+                       order by as_of desc limit 1) t on true
+    where p.mercato_id = any(%s)"""
+
+
 def with_deal_terms(cur, values: pd.DataFrame) -> pd.DataFrame:
     """Transfer value only: his contract and a seller under pressure (model.deal)."""
     from mercato.model import deal
 
-    cur.execute("select mercato_id, contract_until, club_id from players where mercato_id = any(%s)",
-                (values["mercato_id"].astype(int).tolist(),))
+    cur.execute(CONTRACT_SQL, (values["mercato_id"].astype(int).tolist(),))
     info = pd.DataFrame(cur.fetchall(), columns=["mercato_id", "contract_until", "club_id"])
     cur.execute("select league, season, home_club_id, away_club_id, home_goals, away_goals "
                 "from bsd_events where season >= extract(year from now())::int - 1")
@@ -865,11 +884,13 @@ def save(result: dict, values: pd.DataFrame, variant: str = "pure") -> dict:
 WATCH = ("Rodri", "Aurélien Tchouaméni", "Vitinha", "Declan Rice", "Martín Zubimendi",
          "Moisés Caicedo", "João Neves", "Pedri", "Jude Bellingham", "Florian Wirtz",
          "Lamine Yamal", "Erling Haaland", "Kylian Mbappé", "William Saliba")
+# v3.6 kept the holding-midfielder weights and the limit of 2: a limit of 3 only reshuffled
+# the top of each line (Rice +€35m, Haaland +€32m, Pedri -€34m, Yamal -€18m) with the checks
+# unchanged and players at the strongest clubs +2% to +8% over
 COMPARE = {  # name: (weights, market cap)
-    "now (v3.5)": (None, MARKET_CAP),
+    "now (v3.6)": (None, MARKET_CAP),
+    "v3.5 midfield": ({k: w for k, w in WEIGHTS.items() if k != "DM"}, MARKET_CAP),
     "cap 3": (None, 3.0),
-    "DM weights": ({**WEIGHTS, "DM": WEIGHTS_DM}, MARKET_CAP),
-    "both": ({**WEIGHTS, "DM": WEIGHTS_DM}, 3.0),
 }
 
 
